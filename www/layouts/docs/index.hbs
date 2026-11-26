@@ -34,7 +34,7 @@
           href="/docs/releases/"
         >Releases</a>{{#else}}<b>{{ $page.params.group }}</b>{{/if}}</nav>
     <div class="doc-head">
-      <h1>{{ $page.title }}{{#if !/[.?!]$/.test($page.title)}}<span
+      <h1>{{ $page.title }}{{#if !/[.?!\d]$/.test($page.title)}}<span
             class="dot"
             aria-hidden="true"
           >.</span>{{/if}}</h1>

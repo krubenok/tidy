@@ -7,7 +7,7 @@ order: 1
 
 tidy is a code formatter. You give it a file and it prints that file formatted. It is a single native binary: it parses, formats and prints in Rust, with no Node process in the loop.
 
-Its output is Prettier's. Not a style inspired by Prettier — the same bytes, checked against Prettier on a 12,000-file corpus on every change. Where tidy prints something else, it is listed in [Deviations](/docs/deviations/), with the reason.
+Its output is Prettier's, byte for byte, checked against Prettier on a 12,000-file corpus. Where tidy prints something else, it's listed in [Deviations](/docs/deviations/), with the reason.
 
 ```sh
 $ curl -fsSL https://tidy.lukeed.com | sh

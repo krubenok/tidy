@@ -5,7 +5,7 @@ group: Misc
 order: 2
 ---
 
-tidy is not a formatter that happens to resemble Prettier. It is a port of Prettier's printers, checked against Prettier on every change.
+tidy is a port of Prettier's printers, and its output is checked against Prettier's.
 
 ## The document printer
 
@@ -37,9 +37,7 @@ A tree with a different shape produces a different document, and a different doc
 
 ## How it stays true
 
-The test suite runs Prettier itself. For each corpus, every file goes through both tools and the bytes are compared. A difference fails the build unless it is a recorded [deviation](/docs/deviations/), and each deviation has its input in `crates/tidy/tests/deviations.json` with a test that fails if tidy stops printing what the entry says.
-
-That is the real reason to trust the claim: it is not a promise, it is a test over 12,000 files.
+The oracle scripts in `tests/oracle` run Prettier itself. For each corpus, every file goes through both tools and the bytes are compared, over 12,000 files in all. A difference is a bug unless it's a recorded [deviation](/docs/deviations/). Each deviation has its input in `crates/tidy/tests/deviations.json`, with a test that fails if tidy stops printing what the entry says.
 
 It also means tidy tracks a Prettier version. tidy follows Prettier 3.9.9, and Markdown follows 3.9.10. When Prettier changes its output, tidy is behind until it is ported.
 

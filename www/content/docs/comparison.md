@@ -34,7 +34,7 @@ In Prettier's column, "plugin" is a separate package you install and register. d
 
 ## On output
 
-Only tidy and Prettier print the same bytes. That is the whole point of tidy, and it is checked: the test suite runs Prettier over a 12,000-file corpus and compares byte for byte. The places where tidy prints something else are listed in [Deviations](/docs/deviations/), each with a reason.
+tidy prints the same bytes as Prettier, and that's checked: tidy's oracle scripts run Prettier over a 12,000-file corpus and compare byte for byte. The places where tidy prints something else are listed in [Deviations](/docs/deviations/), each with a reason.
 
 "Close to Prettier" is a different claim. oxfmt aims at Prettier's style and differs in enough places that switching produces a diff. Biome and dprint do not aim at it at all.
 

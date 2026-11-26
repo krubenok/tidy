@@ -20,7 +20,7 @@ That gives four groups:
 
 ## Why not more
 
-Prettier's [option philosophy](https://prettier.io/docs/option-philosophy) argues that a formatter with many options is a formatter you argue about. tidy inherits that argument, plus one of its own: every option is a branch in the printer, and every branch is a place where tidy and Prettier can drift apart. The test suite compares tidy against Prettier over a corpus; an option Prettier does not have is an output no test can check.
+Prettier's [option philosophy](https://prettier.io/docs/option-philosophy) argues that a formatter with many options is a formatter you argue about. tidy inherits that argument, plus one of its own: every option is a branch in the printer, and every branch is a place where tidy and Prettier can drift apart. tidy is checked against Prettier over a corpus, and an option Prettier doesn't have is an output that check can't cover.
 
 So tidy will not grow an option for a style Prettier does not support, unless the option only keeps what the source already has and is off by default. If you want that style, the place to ask is Prettier.
 

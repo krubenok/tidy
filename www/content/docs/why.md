@@ -41,4 +41,4 @@ The trade is scope. tidy has no plugin system, so the languages it formats are t
 
 ## On being a port
 
-tidy is not a reimplementation from the spec. It ports Prettier's document printer and each of its language printers, mostly through Bun's Rust ports, and checks the result against Prettier on every change. That is why the output matches, and it is why tidy tracks a specific Prettier version rather than "Prettier style" in general. See [Technical details](/docs/technical-details/) and [Credits](/docs/credits/).
+tidy ports Prettier's document printer and each of its language printers, mostly through Bun's Rust ports, and checks the result against Prettier. That's why the output matches, and why tidy tracks a specific Prettier version rather than "Prettier style" in general. See [Technical details](/docs/technical-details/) and [Credits](/docs/credits/).

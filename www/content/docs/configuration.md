@@ -64,11 +64,11 @@ A key at the top level applies to every language that has it. A key inside a lan
 {
   "width": 100,
   "quote": "single",
-  "markdown": { "width": 80 }
+  "markdown": { "width": 80, "wrap": "always" }
 }
 ```
 
-Everything is formatted at 100 columns with single quotes; Markdown is wrapped against 80.
+Everything is formatted at 100 columns with single quotes; Markdown prose wraps at 80. Without `"wrap": "always"`, Markdown keeps its prose lines as written, as Prettier's `proseWrap` does by default.
 
 The sections are `html`, `vue`, `handlebars`, `css`, `json`, `yaml`, `toml`, `xml`, `markdown`, `dockerfile`, `ini`, `graphql` and `js`. `css` covers SCSS and Less; `json` covers JSONC and JSON5; `js` covers TypeScript and JSX. See [Options](/docs/options/) for what each accepts.
 

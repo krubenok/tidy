@@ -27,7 +27,9 @@ Every tool checks every file of each corpus, using all cores, on an M1 Max. Time
 | INI             |     75 | **3.7 ms** |         |          |          |    147 ms |
 | **All but XML** | 12,071 | **280 ms** |  569 ms | 1,232 ms | 3,474 ms | 18,548 ms |
 
-A blank cell means the tool does not format that corpus.
+`bun fmt` is the formatter built into Bun; see [Comparison](/docs/comparison/). Prettier formats XML, Dockerfiles and INI through the plugins listed under [Versions](#versions).
+
+A blank cell means the bench doesn't run that tool on that corpus. Most are languages the tool doesn't format. dprint runs with the plugins listed under Versions, which leave out its TypeScript plugin, so it has no JavaScript or TypeScript time. Prettier has no TOML printer, and the bench gives it no TOML plugin.
 
 ## With embedded code
 
@@ -69,11 +71,11 @@ $ bun bench/run.ts
 
 ## Versions
 
-| Tool     | Version                                              |
-| -------- | ---------------------------------------------------- |
-| Prettier | 3.9.9                                                |
-| bun fmt  | 1.4                                                  |
-| oxfmt    | 0.75.0                                               |
-| dprint   | with its TOML, Dockerfile, Markdown and JSON plugins |
+| Tool     | Version                                                                                                                                                                                                                                                                            |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prettier | 3.9.9, with `@prettier/plugin-xml` 3.4.2, `prettier-plugin-sh` 0.20.2 for Dockerfiles, and `prettier-plugin-ini` 1.3.0                                                                                                                                                             |
+| bun fmt  | 1.4.4                                                                                                                                                                                                                                                                              |
+| oxfmt    | 0.75.0                                                                                                                                                                                                                                                                             |
+| dprint   | its plugins' crates, built into one binary: markup_fmt 0.25.0 for HTML, Vue and XML, malva 0.16.0 for style sheets, dprint-plugin-json 0.25.2, pretty_yaml 0.6.0, dprint-plugin-toml 0.9.0, dprint-plugin-dockerfile 0.7.0, dprint-plugin-markdown 0.28.2 and pretty_graphql 0.2.3 |
 
 Numbers move as these tools change. If a result here is stale, the scripts above are the way to check.

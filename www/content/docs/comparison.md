@@ -5,7 +5,7 @@ group: About
 order: 3
 ---
 
-Four other formatters cover the same ground. The difference that matters most is whether the output is Prettier's.
+Five other formatters cover much of the same ground: Prettier, Biome, oxfmt, dprint and `bun fmt`. The difference that matters most is whether the output is Prettier's.
 
 ## At a glance
 
@@ -16,17 +16,21 @@ Four other formatters cover the same ground. The difference that matters most is
 | Runtime needed  | none     | Node       | none    | none              | none    |
 | Plugins         | none     | many       | none    | none              | many    |
 | Also lints      | no       | no         | yes     | no                | no      |
-| JS, TS, JSX     | yes      | yes        | yes     | yes               | yes     |
-| CSS, SCSS, Less | yes      | yes        | yes     | yes               | yes     |
-| HTML, Vue       | yes      | yes        | partial | partial           | yes     |
-| Markdown        | yes      | yes        | yes     | yes               | yes     |
-| YAML            | yes      | yes        | partial | yes               | yes     |
-| JSON, JSONC     | yes      | yes        | yes     | yes               | yes     |
+| JS, TS, JSX     | yes      | yes        | yes     | yes               | plugin  |
+| CSS, SCSS, Less | yes      | yes        | yes     | yes               | plugin  |
+| HTML, Vue       | yes      | yes        | partial | partial           | plugin  |
+| Markdown        | yes      | yes        | yes     | yes               | plugin  |
+| YAML            | yes      | yes        | partial | yes               | plugin  |
+| JSON, JSONC     | yes      | yes        | yes     | yes               | plugin  |
 | TOML            | yes      | plugin     | no      | no                | plugin  |
 | XML, SVG        | yes      | plugin     | no      | no                | plugin  |
-| Dockerfile      | yes      | no         | no      | no                | plugin  |
+| Dockerfile      | yes      | plugin     | no      | no                | plugin  |
 | INI             | yes      | plugin     | no      | no                | no      |
-| GraphQL         | yes      | yes        | yes     | yes               | no      |
+| GraphQL         | yes      | yes        | yes     | yes               | plugin  |
+
+In Prettier's column, "plugin" is a separate package you install and register. dprint formats every language through a plugin.
+
+`bun fmt` is the formatter built into [Bun](https://bun.sh), the JavaScript runtime, so it needs Bun to run. Bun's docs say it prints the same output as Prettier. It's in the speed tables below, and tidy's HTML, Handlebars, CSS and JavaScript start from its Rust ports (see [Credits](/docs/credits/)).
 
 ## On output
 

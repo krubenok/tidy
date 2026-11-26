@@ -2,7 +2,7 @@
  * Every tool checks every file of each corpus, using all cores, on an M1 Max.
  * Times are the mean of both run orders, in milliseconds, and embedded code is
  * excluded so that every tool does the same amount of work. `null` is a tool
- * that does not format the corpus at all.
+ * the bench does not run on that corpus.
  *
  * Source: `bench/results/format`, run by `bench/run.ts`.
  */

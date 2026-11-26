@@ -39,6 +39,7 @@ Walking a folder, tidy picks up:
 | TOML                   | `.toml`                                                                                                            |
 | GraphQL                | `.graphql`, `.gql`, `.graphqls`                                                                                    |
 | Markdown               | `.md`, `.markdown`                                                                                                 |
+| MJML                   | `.mjml`                                                                                                            |
 | Dockerfile             | `Dockerfile`, `Containerfile`, `Dockerfile.dev`, `.dockerfile`                                                     |
 | INI                    | `.ini`, `.cfg`, `.editorconfig`, `.npmrc`, `.gitconfig`, `.gitmodules`, and the rest `prettier-plugin-ini` formats |
 | XML                    | `.xml`, `.svg`, `.plist`, `.csproj`, `pom.xml`, and the rest `@prettier/plugin-xml` formats                        |
@@ -58,7 +59,9 @@ $ cat config | tidy up --stdin --lang ini
 
 `css`, `scss`, `less`, `html`, `vue`, `mjml`, `hbs`, `tempura`, `js`, `jsx`, `ts`, `tsx`, `json`, `jsonc`, `json5`, `yaml`, `toml`, `md`, `graphql`, `dockerfile`, `ini`, `gitconfig`.
 
-Their longer forms work too, such as `javascript`, `typescript`, `yml`, `handlebars` and `markdown`. `tempura` is Handlebars in tempura's dialect, which tidy otherwise tells from the template. So does a file extension, such as `xml`, `svg` or `mts`: tidy takes the language a file with that extension would get.
+Other names work too, such as `javascript`, `typescript`, `yml`, `handlebars` and `markdown`. So does a file extension, such as `xml`, `svg` or `mts`: tidy takes the language a file with that extension would get.
+
+`tempura` is Handlebars in tempura's dialect, which tidy otherwise tells from the template.
 
 ## Dialects within a language
 

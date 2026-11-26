@@ -143,6 +143,7 @@ pub(crate) fn with_bom(had: bool, output: &mut String) -> &str {
 /// The parsers that aren't public, for `bench/parse` only: built with `--cfg tidy_bench`, never as a feature.
 #[cfg(tidy_bench)]
 pub mod bench {
+  pub use crate::csharp::bench::parse as csharp;
   pub use crate::css::bench_parse as css;
   pub use crate::dockerfile::bench_parse as dockerfile;
   pub use crate::graphql::bench_parse as graphql;

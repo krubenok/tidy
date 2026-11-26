@@ -11,11 +11,11 @@ The authoritative list is [`docs/deviations.md`](https://github.com/lukeed/tidy/
 
 ## The rule for keeping one
 
-> Keep a deviation only where Prettier's output changes what the code means — it loses text, changes a value a program reads, or no longer parses. Where the difference is only layout, print what Prettier prints.
+> Keep a deviation only where Prettier's output changes what the code means: it loses text, changes a value a program reads, or no longer parses. Where the difference is only layout, print what Prettier prints.
 
-So a deviation is never a matter of taste. It is a case where running Prettier would change your program.
+So a deviation is never about taste: each one is a case where running Prettier would change your program.
 
-Most of them come from Bun's ports, which found these cases first. When Prettier's HTML printer was ported, the corrections that were only about layout — an SVG `<text>`, `<script>` and `<dialog>` on their own lines, splitting classes at ASCII whitespace only — were taken back out, so HTML prints what Prettier prints there.
+Most of them come from Bun's ports, which found these cases first. When Prettier's HTML printer was ported, the corrections that were only about layout were taken back out: an SVG `<text>`, `<script>` and `<dialog>` on their own lines, and splitting classes at ASCII whitespace only. So HTML prints what Prettier prints there.
 
 ## What the categories look like
 
@@ -26,9 +26,7 @@ Most of them come from Bun's ports, which found these cases first. When Prettier
 
 ## Stability
 
-Separately from deviations, Prettier's output is not always a fixed point: for some inputs, running it twice gives a third result. Where that happens tidy prints the result Prettier settles on, so `tidy check` does not fail on a file Prettier itself would reformat.
-
-This is not listed as a deviation, because tidy and Prettier agree once Prettier has stopped changing its mind.
+Where Prettier's output would change on a second run, tidy prints where it settles. That isn't a deviation; see [Stability](/docs/technical-details/#stability).
 
 ## How a new one gets added
 

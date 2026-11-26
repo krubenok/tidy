@@ -63,7 +63,7 @@ $ hk install
 > would fight it: a step that is meant to see only part of the index would
 > format all of it.
 
-The `glob` list is what gives hk a file set per step, which is how it runs steps in parallel. Trim it to the languages your repository actually has.
+The `glob` list is what gives hk a file set per step, which is how it runs steps in parallel. Trim it to the languages your repository has.
 
 ## lint-staged
 
@@ -117,4 +117,4 @@ fi
 
 ## Do not drop CI
 
-A pre-commit hook is a convenience, not a guarantee: `git commit --no-verify` skips it, and so does any commit made outside the working copy. Keep the [CI check](/docs/ci/) as the thing that actually holds the line.
+A pre-commit hook is easy to skip: `git commit --no-verify` does, and so does any commit made outside the working copy. Keep the [CI check](/docs/ci/) as the one that counts.

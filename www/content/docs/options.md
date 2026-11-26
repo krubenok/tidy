@@ -59,11 +59,11 @@ These are valid at the top level and inside any language section.
 
 `width`, `indent`, `tabs`, `eol`, `ignore` and `embedded` reach every language. `width` defaults to 120 for Dockerfiles, and `whitespace` to `"strict"` for XML. The rest reach only where the idea applies:
 
-- `whitespace` — HTML, Vue, Handlebars and XML.
-- `quote` — Handlebars, style sheets, JSON5, YAML and JS.
-- `trailingComma` — SCSS, JSONC, JSON5, YAML flow collections, TOML arrays and JS.
-- `bracketSpacing` — JSON and JS objects, and YAML flow mappings.
-- `bracketSameLine`, `singleAttributePerLine` — HTML, Vue, XML and JSX.
+- `whitespace`: HTML, Vue, Handlebars and XML.
+- `quote`: Handlebars, style sheets, JSON5, YAML and JS.
+- `trailingComma`: SCSS, JSONC, JSON5, YAML flow collections, TOML arrays and JS.
+- `bracketSpacing`: JSON and JS objects, and YAML flow mappings.
+- `bracketSameLine`, `singleAttributePerLine`: HTML, Vue, XML and JSX.
 
 `ignore` names the [ignore directive](/docs/ignore/); `embedded` turns [embedded code](/docs/embedded/) on and off.
 
@@ -97,7 +97,7 @@ Covers JavaScript, TypeScript, JSX and TSX, and JavaScript wherever tidy formats
 | `jsdoc`                        | boolean                                     | `true`        | —                              |
 | `preserveBreaks`               | boolean                                     | `false`       | —                              |
 
-`jsdoc` formats JSDoc comments the way `prettier-plugin-jsdoc` does. It is on by default, which is tidy's one departure from Prettier's defaults — see [Option philosophy](/docs/option-philosophy/). Turn it off with `"js": { "jsdoc": false }`.
+`jsdoc` formats JSDoc comments the way `prettier-plugin-jsdoc` does. It is on by default, which is tidy's one departure from Prettier's defaults; see [Option philosophy](/docs/option-philosophy/). Turn it off with `"js": { "jsdoc": false }`.
 
 `preserveBreaks` keeps a list broken where the source breaks it, as `objectWrap: "preserve"` keeps an object: call and `new` arguments, parameters and arrays with a line break after the `(` or `[`, and a union type with a line break between two of its types. Prettier has no such option, so it is off by default and the output is then Prettier's.
 

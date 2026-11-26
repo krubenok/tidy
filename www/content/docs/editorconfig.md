@@ -19,7 +19,7 @@ No package to install and nothing to turn on: if an `.editorconfig` applies to a
 | `max_line_length` | `width`  | `off` means no limit.                                        |
 | `end_of_line`     | `eol`    | `lf`, `crlf` or `cr`.                                        |
 
-Every other property — `charset`, `trim_trailing_whitespace`, `insert_final_newline` and the rest — is ignored. The last two describe what tidy does anyway.
+Every other property, such as `charset`, `trim_trailing_whitespace` and `insert_final_newline`, is ignored. The last two describe what tidy does anyway.
 
 ```ini [.editorconfig]
 root = true
@@ -54,7 +54,7 @@ max_line_length = 100
 
 The indent is 2, from `tidy.json`. The width is 100, from `.editorconfig`, because `tidy.json` says nothing about it.
 
-Put differently: `.editorconfig` is a weaker layer, not a separate one. You can keep your editor settings where they are and use `tidy.json` only for what EditorConfig cannot say — quotes, semicolons, Markdown markers, and the per-language sections.
+So `.editorconfig` is the lower layer of one config. You can keep your editor settings where they are, and use `tidy.json` only for what EditorConfig can't say: quotes, semicolons, Markdown markers, and the per-language sections.
 
 ## Which files it applies to
 

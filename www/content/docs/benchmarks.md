@@ -33,7 +33,7 @@ A blank cell means the bench doesn't run that tool on that corpus. Most are lang
 
 ## With embedded code
 
-Formatting the code inside each file as well — styles and scripts in HTML, code blocks in Markdown — widens the gap, because that is more parsing for everyone and because not every tool does it:
+Formatting the code inside each file as well (styles and scripts in HTML, code blocks in Markdown) widens the gap, because that's more parsing for everyone and not every tool does it:
 
 | Tool     | All but XML |
 | -------- | ----------: |
@@ -50,7 +50,7 @@ tidy adds 6 ms to do it. Prettier adds 12 seconds.
 
 **The ranking depends on what you format.** `bun fmt` and oxfmt are fast on JavaScript and slow on markup: oxfmt takes 237 ms on 151 HTML files, where tidy takes 6.4 ms. A JavaScript-only repository sees a much smaller gap than these totals suggest.
 
-**Throughput, not latency.** Every number is a whole corpus with every core busy. Formatting one file on save is a different measurement, dominated by process start — which is where a native binary is furthest ahead of a Node process.
+**Throughput, not latency.** Every number is a whole corpus with every core busy. Formatting one file on save is a different measurement, dominated by process start, which is where a native binary is furthest ahead of a Node process.
 
 ## Method
 

@@ -112,7 +112,7 @@ $ packslip verify github.com/lukeed/tidy
 
 <!-- prettier-ignore -->
 > The install script above checks the `.sha256` published beside each archive,
-> which catches a truncated download, not a hostile one — a POSIX shell cannot
+> which catches a truncated download but not a hostile one: a POSIX shell can't
 > verify a signature. Where it matters, install through packslip or mise, which
 > can.
 
@@ -143,6 +143,6 @@ The editor plugins check the version before they format, so they refuse to run H
 
 ## Next
 
-- [CLI](/docs/cli/) — every flag.
-- [Configuration file](/docs/configuration/) — `tidy.json`, and where it is looked for.
-- [CI](/docs/ci/) — failing a build on unformatted files.
+- [CLI](/docs/cli/): every flag.
+- [Configuration file](/docs/configuration/): `tidy.json`, and where tidy looks for it.
+- [CI](/docs/ci/): failing a build on unformatted files.

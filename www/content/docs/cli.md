@@ -77,7 +77,7 @@ A path narrows what git named, rather than adding to it:
 $ tidy check --changed=main src
 ```
 
-When git names no file tidy can format, the run succeeds and prints nothing — a commit that touches no formattable file is not a failure.
+When git names no file tidy can format, the run succeeds and prints nothing. A commit that touches no formattable file isn't a failure.
 
 `--changed` takes its value with `=`, because `--changed main` cannot be told apart from `--changed` followed by the path `main`.
 

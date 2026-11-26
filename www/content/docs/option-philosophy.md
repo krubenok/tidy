@@ -34,4 +34,4 @@ Anything else that differs from Prettier's output is a bug or a listed [deviatio
 
 ## On `--width`
 
-The width is 80, and 120 for Dockerfiles, because those are Prettier's and dprint's. It is not a hard limit: it is the width the printer tries to fit lines into. Long strings, long identifiers and some comments will exceed it, exactly as they do in Prettier.
+The width is 80, and 120 for Dockerfiles, because those are Prettier's and dprint's. It's the width the printer tries to fit lines into, not a hard limit. Long strings, long identifiers and some comments will exceed it, exactly as they do in Prettier.

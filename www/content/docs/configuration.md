@@ -78,7 +78,7 @@ From weakest to strongest:
 
 1. tidy's defaults, which are Prettier's.
 2. `.editorconfig`, for the properties it maps. See [EditorConfig](/docs/editorconfig/).
-3. The nearest `tidy.json`, `tidy.jsonc` or `tidy.toml` — first its shared keys, then its language section.
+3. The nearest `tidy.json`, `tidy.jsonc` or `tidy.toml`: first its shared keys, then its language section.
 4. Options given on the command line.
 
 ```sh
@@ -103,4 +103,4 @@ A config that does not parse, or that sets a key tidy does not know, stops the r
 tidy: tidy.json: unknown option `js.printWidth`
 ```
 
-That is deliberate: a typo in a config is a silent change in output otherwise. The option you want there is `width`, under `js` or at the top level — see [Options](/docs/options/) for the mapping from Prettier's names.
+That's on purpose, since otherwise a typo in a config would quietly change the output. The option you want there is `width`, under `js` or at the top level. See [Options](/docs/options/) for the mapping from Prettier's names.

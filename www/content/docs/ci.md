@@ -11,7 +11,7 @@ order: 5
 $ tidy check .
 ```
 
-Exit codes matter here: `1` means something is unformatted, `2` means something failed — a file would not parse, or an option was wrong. A step that treats any non-zero exit as "needs formatting" will mislabel a syntax error, so report them apart if you can.
+Exit codes matter here: `1` means something is unformatted, `2` means something failed: a file wouldn't parse, or an option was wrong. A step that treats any non-zero exit as "needs formatting" will mislabel a syntax error, so report them apart if you can.
 
 ## GitHub Actions
 

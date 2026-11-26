@@ -44,7 +44,7 @@ Walking a folder, tidy picks up:
 | INI                    | `.ini`, `.cfg`, `.editorconfig`, `.npmrc`, `.gitconfig`, `.gitmodules`, and the rest `prettier-plugin-ini` formats |
 | XML                    | `.xml`, `.svg`, `.plist`, `.csproj`, `pom.xml`, and the rest `@prettier/plugin-xml` formats                        |
 
-A file whose name tidy does not recognise is skipped. It is never an error to point tidy at a folder of mixed content.
+A file whose name tidy doesn't recognise is skipped, so pointing tidy at a folder of mixed content is never an error.
 
 To format something whose name does not say what it is, name the language:
 

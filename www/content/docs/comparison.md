@@ -38,13 +38,13 @@ tidy prints the same bytes as Prettier, and that's checked: tidy's oracle script
 
 "Close to Prettier" is a different claim. oxfmt aims at Prettier's style and differs in enough places that switching produces a diff. Biome and dprint do not aim at it at all.
 
-If you have no existing formatting to preserve, this does not matter and any of these will serve you. If you do, it is the only thing that matters.
+If you have no formatting to keep, any of these will do. If you do, compare this first.
 
 ## On languages
 
 tidy puts in one binary what Prettier needs four plugins for: XML, TOML, Dockerfiles and INI. Biome and oxfmt cover the JavaScript and style sheet core well, and little beyond it.
 
-That also sets the ceiling. Prettier's plugin ecosystem reaches Astro, Svelte, Java, PHP, Solidity and more. tidy has no plugin system and never will — it is a fixed set of languages.
+Prettier's plugins also reach Astro, Svelte, Java, PHP, Solidity and more. tidy has no plugin system and won't get one, so its languages are the ones in the binary.
 
 ## On linting
 
@@ -64,4 +64,4 @@ Checking every file in each corpus, all cores, on an M1 Max:
 
 Every corpus, one-thread numbers, and the method are in [Benchmarks](/docs/benchmarks/).
 
-Note that `bun fmt` and oxfmt are fast for JavaScript and much slower for markup: on HTML, oxfmt takes 237 ms where tidy takes 6.4 ms. The ranking depends on what you format.
+`bun fmt` and oxfmt are fast for JavaScript and much slower for markup: on HTML, oxfmt takes 237 ms where tidy takes 6.4 ms. The ranking depends on what you format.

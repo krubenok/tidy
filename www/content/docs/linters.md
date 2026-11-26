@@ -5,7 +5,7 @@ group: Usage
 order: 7
 ---
 
-tidy formats. It has no rules and will not tell you about an unused variable. Keep a linter beside it, and make sure that linter has no opinions about layout — otherwise one tool rewrites what the other just wrote, and the loop never settles.
+tidy formats. It has no rules and will not tell you about an unused variable. Keep a linter beside it, and make sure that linter has no opinions about layout. Otherwise each tool rewrites what the other just wrote, and the loop never settles.
 
 The rule is Prettier's: **turn off every stylistic rule in the linter.**
 
@@ -28,8 +28,8 @@ Put it last, so it switches off the formatting rules that the configs before it 
 
 <!-- prettier-ignore -->
 > **Do not use `eslint-plugin-prettier`.** It runs the formatter as a lint rule,
-> so every formatting difference becomes an error in your editor's problem list
-> — and the formatting goes back through Node, which is the cost tidy exists to
+> so every formatting difference becomes an error in your editor's problem list,
+> and the formatting goes back through Node, which is the cost tidy exists to
 > remove. Format with `tidy up`, lint with ESLint, and keep them apart.
 
 ## Biome

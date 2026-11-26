@@ -1,4 +1,5 @@
-//! A fast formatter for markup, style sheets, data and Markdown, with Prettier's style by default.
+//! A fast formatter for markup, style sheets, data, Markdown and C#, with Prettier's style by default, and CSharpier's for
+//! C#.
 //!
 //! Each `Options` struct can gain fields in a minor release, so build one from its default:
 //! `tidy::Shared { width: Some(100), ..tidy::Shared::default() }`.

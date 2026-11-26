@@ -1,6 +1,6 @@
 [package]
 name = "tidy"
-description = "A fast formatter for JavaScript, TypeScript, HTML, Vue, Handlebars, CSS, JSON, YAML, TOML, XML, GraphQL, INI, Dockerfiles and Markdown, with Prettier's style by default"
+description = "A fast formatter for JavaScript, TypeScript, HTML, Vue, Handlebars, CSS, JSON, YAML, TOML, XML, GraphQL, INI, Dockerfiles, Markdown and C#, with Prettier's style by default, and CSharpier's for C#"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

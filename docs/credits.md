@@ -12,6 +12,8 @@ tidy ports code from these projects, all under the MIT license:
 - [dprint-plugin-dockerfile](https://github.com/dprint/dprint-plugin-dockerfile) 0.7.0: the Dockerfile parser and generator, with the parts of [dprint-core](https://github.com/dprint/dprint)'s printer that they use. Copyright (c) 2021 David Sherret.
 - [graphql-js](https://github.com/graphql/graphql-js) 17: the GraphQL lexer and parser, through bun's port. Copyright (c) GraphQL Contributors.
 - [prettier-plugin-ini](https://github.com/kddnewton/prettier-plugin-ini) 1.3.0: the INI parser and printer. Copyright (c) 2020-present Kevin Newton.
+- [CSharpier](https://github.com/belav/csharpier) 1.4.1: the C# printer, its doc printer, its preprocessor symbol sets, and its formatting tests, in `crates/tidy/tests/fixtures/csharp`. Copyright (c) 2020 Bela VanderVoort.
+- [Roslyn](https://github.com/dotnet/roslyn) 5.12.0: the kinds and fields of C#'s syntax nodes, generated from its `Syntax.xml`, and the decisions of its lexer and parser, which tidy's C# parser follows. Copyright (c) .NET Foundation and Contributors.
 - [oxc](https://github.com/oxc-project/oxc)'s `oxc_formatter`: the JavaScript and TypeScript printer, its JSDoc formatting and oxfmt's import sorting, through bun's port. Copyright (c) 2024-present VoidZero Inc. & Contributors.
 - [Biome](https://github.com/biomejs/biome): the formatter that `oxc_formatter` ports, and its intermediate representation and printer. Copyright (c) 2023-present Biome Developers and Contributors, and Copyright (c) 2020-2023 Rome Tools, Inc. and its affiliates.
 - [prettier-plugin-jsdoc](https://github.com/hosseinmd/prettier-plugin-jsdoc): how JSDoc comments are formatted, through bun's port. Copyright (c) 2020 Hossein Mohammadi.

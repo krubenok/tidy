@@ -24,6 +24,7 @@ It's _fast_.<br>On a 12,000-file corpus of every language (except XML), tidy che
 | TOML                                         | taplo                    |
 | Dockerfiles                                  | dprint-plugin-dockerfile |
 | INI, `.editorconfig`, `.npmrc`, `.gitconfig` | `prettier-plugin-ini`    |
+| C#                                           | CSharpier                |
 
 ## Install
 

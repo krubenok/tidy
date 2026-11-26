@@ -22,7 +22,7 @@ Five other formatters cover much of the same ground: Prettier, Biome, oxfmt, dpr
 | Markdown        | yes      | yes        | yes     | yes               | plugin  |
 | YAML            | yes      | yes        | partial | yes               | plugin  |
 | JSON, JSONC     | yes      | yes        | yes     | yes               | plugin  |
-| TOML            | yes      | plugin     | no      | no                | plugin  |
+| TOML            | yes      | plugin     | no      | yes               | plugin  |
 | XML, SVG        | yes      | plugin     | no      | no                | plugin  |
 | Dockerfile      | yes      | plugin     | no      | no                | plugin  |
 | INI             | yes      | plugin     | no      | no                | no      |

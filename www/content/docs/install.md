@@ -66,11 +66,11 @@ Two environment variables change what it does:
 
 | Variable       | What it does                                                          |
 | -------------- | --------------------------------------------------------------------- |
-| `TIDY_VERSION` | Install a specific release, such as `v0.1.0`. Defaults to the latest. |
+| `TIDY_VERSION` | Install a specific release, such as `v2.1.0`. Defaults to the latest. |
 | `TIDY_INSTALL` | Where the binary goes. Defaults to `~/.local/bin`.                    |
 
 ```sh
-$ TIDY_INSTALL=/usr/local/bin curl -fsSL https://tidy.lukeed.com | sh
+$ curl -fsSL https://tidy.lukeed.com | TIDY_INSTALL=/usr/local/bin sh
 ```
 
 ## Prebuilt binaries

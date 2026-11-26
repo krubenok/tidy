@@ -47,14 +47,14 @@ With its formatter off, Biome lints and tidy formats.
 
 ## Others
 
-oxlint ships no stylistic rules, so there is nothing to turn off. Stylelint dropped its own in version 15, so recent versions need nothing either.
+oxlint ships no stylistic rules, so there is nothing to turn off. Stylelint deprecated its stylistic rules in version 15 and removed them in 16, so from 16 on it needs nothing either.
 
 ## Order
 
 Lint first, format second:
 
 ```sh
-$ eslint . && tidy check .
+$ eslint --fix . && tidy up .
 ```
 
 A lint autofix rewrites syntax, not layout, so it can leave code unformatted. Formatting afterwards cleans up after it. The other order leaves you with a formatted file that the next autofix will unformat.

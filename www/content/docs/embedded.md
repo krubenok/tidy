@@ -18,9 +18,11 @@ A `<style>` block in an HTML file is CSS. A fenced block in Markdown is whatever
 
 In Markdown, a fenced block whose language tidy knows is formatted; one it does not know is left exactly as written. So a ` ```rust ` block is untouched, and a ` ```json ` block is formatted.
 
+<!-- prettier-ignore -->
 ````md
 ```json
-{ "a": 1 }
+{"a":1,
+  "b":   [1,2]}
 ```
 ````
 
@@ -28,7 +30,7 @@ becomes
 
 ````md
 ```json
-{ "a": 1 }
+{ "a": 1, "b": [1, 2] }
 ```
 ````
 

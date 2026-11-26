@@ -26,10 +26,9 @@ So tidy will not grow an option for a style Prettier does not support, unless th
 
 ## Defaults
 
-Every default is Prettier's default, with two exceptions, both visible and both reversible:
+Every default is Prettier's default but one: **JSDoc comments are formatted**, as `prettier-plugin-jsdoc` does. Turn it off with `"js": { "jsdoc": false }`.
 
-- **JSDoc comments are formatted**, as `prettier-plugin-jsdoc` does. Turn it off with `"js": { "jsdoc": false }`.
-- **Imports are not sorted.** Turn it on with `js.sortImports`. See [Options](/docs/options/#sorting-imports).
+Imports are not sorted, as in Prettier. Turn that on with `js.sortImports`; see [Options](/docs/options/#sorting-imports).
 
 Anything else that differs from Prettier's output is a bug or a listed [deviation](/docs/deviations/), not a default.
 

@@ -70,12 +70,12 @@ The `glob` list is what gives hk a file set per step, which is how it runs steps
 ```json [package.json]
 {
   "lint-staged": {
-    "*": "tidy up"
+    "*": "tidy up --skip-unknown"
   }
 }
 ```
 
-`lint-staged` stages what the command rewrote, so nothing else is needed. The `*` pattern is safe: tidy leaves alone any file whose name it does not recognise.
+`lint-staged` stages what the command rewrote, so nothing else is needed. The `*` pattern needs `--skip-unknown`: without it, a staged file whose language tidy can't tell, such as `notes.txt`, makes it exit 2 and stops the commit.
 
 If tidy is the only thing in your `lint-staged` config, `tidy up --staged` does the same job with nothing installed.
 
@@ -93,7 +93,7 @@ repos:
     hooks:
       - id: tidy
         name: tidy
-        entry: tidy up
+        entry: tidy up --skip-unknown
         language: system
         pass_filenames: true
 ```

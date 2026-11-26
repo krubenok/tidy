@@ -5,7 +5,7 @@ group: Configuration
 order: 3
 ---
 
-tidy reads `.editorconfig` for the four properties that describe layout. They sit under a `tidy.json`, so a tidy config always wins, and over the defaults.
+tidy reads `.editorconfig` for the five properties that describe layout. They sit under a `tidy.json`, so a tidy config always wins, and over the defaults.
 
 No package to install and nothing to turn on: if an `.editorconfig` applies to a file, tidy uses it.
 

@@ -143,8 +143,8 @@ tidy = { version = "2", default-features = false }
 
 ## The command
 
-The same crate builds the `tidy` binary, with the default `cli` feature:
+The same crate builds the `tidy` binary, behind its `cli` feature:
 
 ```sh
-$ cargo install --git https://github.com/lukeed/tidy tidy
+$ cargo install --git https://github.com/lukeed/tidy tidy --features cli
 ```

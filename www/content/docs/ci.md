@@ -15,8 +15,6 @@ Exit codes matter here: `1` means something is unformatted, `2` means something 
 
 ## GitHub Actions
 
-Until there is a tagged release, build the command in the job:
-
 ```yaml [.github/workflows/ci.yml]
 name: ci
 
@@ -41,7 +39,7 @@ cargo-binstall installs the prebuilt archive of the latest release, so nothing i
 
 ## Speed
 
-tidy uses every core by default. On a two-core GitHub runner, checking a 12,000-file repository is well under a second, so the job is dominated by checkout and install, not by formatting.
+tidy uses every core by default. GitHub's standard Linux runner has four cores for a public repository and two for a private one. The [benchmarks](/docs/benchmarks/) check 12,071 files in 280 ms on the ten cores of an M1 Max.
 
 If you want it to stay out of the way of other work on the runner, cap it:
 

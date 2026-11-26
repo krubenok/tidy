@@ -98,7 +98,7 @@ repos:
         pass_filenames: true
 ```
 
-`language: system` uses the `tidy` already on the machine, so everyone needs it installed. Until there are prebuilt binaries, that means a cargo build on each developer's machine.
+`language: system` uses the `tidy` already on the machine, so everyone needs it installed. See [Install](/docs/install/).
 
 ## Check instead of write
 

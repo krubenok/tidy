@@ -16,6 +16,7 @@ macro_rules! bench_pub {
 
 #[cfg(feature = "config")]
 pub mod config;
+pub mod csharp;
 pub mod css;
 mod directive;
 #[cfg(tidy_bench)]

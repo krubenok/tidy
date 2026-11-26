@@ -43,6 +43,7 @@ pub struct Config {
   pub dockerfile: Dockerfile,
   pub ini: Ini,
   pub graphql: Shared,
+  pub csharp: Shared,
   #[cfg(feature = "js")]
   pub js: Js,
 }
@@ -212,6 +213,7 @@ impl Config {
         "dockerfile" => config.dockerfile = dockerfile(section("dockerfile")?)?,
         "ini" => config.ini = ini(section("ini")?)?,
         "graphql" => config.graphql = shared_only(section("graphql")?, "graphql")?,
+        "csharp" => config.csharp = shared_only(section("csharp")?, "csharp")?,
         #[cfg(feature = "js")]
         "js" => config.js = js(section("js")?)?,
         "yaml" => config.yaml = yaml(section("yaml")?)?,
@@ -252,6 +254,7 @@ impl Config {
     self.ini.shared.ini(&mut options.ini);
     set(&mut options.ini.spaces, self.ini.space_around_equals);
     self.graphql.graphql(&mut options.graphql);
+    self.csharp.csharp(&mut options.csharp);
     #[cfg(feature = "js")]
     self.js.apply(&mut options.js);
     self.yaml.shared.yaml(&mut options.yaml);

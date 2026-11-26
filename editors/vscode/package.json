@@ -41,6 +41,7 @@
     "license"
   ],
   "activationEvents": [
+    "onLanguage:csharp",
     "onLanguage:css",
     "onLanguage:dockerfile",
     "onLanguage:graphql",

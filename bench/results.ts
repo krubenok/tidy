@@ -88,6 +88,7 @@ export function language(name: string) {
     markdown: "Markdown",
     dockerfile: "Dockerfiles",
     graphql: "GraphQL",
+    csharp: "C#",
     vue: "Vue",
     pages: "HTML pages",
     all: "all corpora",

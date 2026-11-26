@@ -4,6 +4,7 @@
  * the real name of a saved file.
  */
 export const EXTENSIONS: Record<string, string> = {
+  csharp: "cs",
   css: "css",
   dockerfile: "dockerfile",
   graphql: "graphql",

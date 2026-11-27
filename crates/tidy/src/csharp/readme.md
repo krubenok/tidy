@@ -89,7 +89,8 @@ Where a hot path departs from CSharpier's code, it prints the same, and says why
 - `doc.rs` compiles the doc as `PropagateBreaks` walks it (recursively, with an explicit stack fallback past depth
   256), and `DocPrinter` and `DocFitter` walk the compiled ops (above). Adjacent texts are coalesced into a single
   contiguous buffer (`Compiled::text_buf`) so each run prints with one `push_str`, keeping a leading standalone `" "`
-  isolated to preserve `skip_next_new_line` semantics. A group with no lines, `IfBreak`s, ids or comments in it
+  isolated to preserve `skip_next_new_line` semantics. A text op holds the run's range and width in place; only
+  runs ending in a space or tab need to be checked for trailing whitespace when measuring. A group with no lines, `IfBreak`s, ids or comments in it
   prints the same in any mode, so it is printed in place, without measuring it.
 - A fixed-size concat stores its header and child docs together in one arena allocation. It still has the same
   mutable children as a concat built from a list.

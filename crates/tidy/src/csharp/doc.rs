@@ -594,8 +594,9 @@ const NONE: u32 = u32::MAX;
 /// as it walks it, so the tree is walked once.
 #[derive(Clone, Copy, Debug)]
 enum Op {
-  /// `Compiled::runs[run]`.
-  Text(u32),
+  Text(Run),
+  /// As `Text`, but ends with a space or tab that `Trim` can remove.
+  Padded(Run),
   /// `Compiled::texts[text]`.
   Directive(u32),
   Line(Line),
@@ -685,16 +686,12 @@ struct Run {
   len: u32,
   /// `GetPrintedWidth`.
   width: u32,
-  /// The spaces and tabs at its end, and whether that is all of it.
-  trailing: u32,
-  blank: bool,
 }
 
 /// A compiled doc.
 #[derive(Default)]
 struct Compiled<'a> {
   ops: Vec<Op>,
-  runs: Vec<Run>,
   /// Contiguous text storage for runs, so `Printer::process_run` copies each run in one `push_str`.
   text_buf: String,
   texts: Vec<&'a str>,
@@ -748,7 +745,6 @@ pub fn propagate_breaks(document: Doc<'_>) {
 impl<'a> Compiled<'a> {
   fn clear(&mut self) {
     self.ops.clear();
-    self.runs.clear();
     self.text_buf.clear();
     self.texts.clear();
     self.parts.clear();
@@ -789,32 +785,19 @@ impl<'a> Compiled<'a> {
   fn text(&mut self, text: &'a str, run_open: bool) -> bool {
     let bytes = text.as_bytes();
     let len = bytes.len() as u32;
-    let (trailing, blank) = match bytes.last() {
-      Some(b' ' | b'\t') => {
-        let mut trailing = 0u32;
-        let mut i = bytes.len();
-        while i > 0 && matches!(bytes[i - 1], b' ' | b'\t') {
-          i -= 1;
-          trailing += 1;
-        }
-        (trailing, i == 0)
-      }
-      Some(_) => (0, false),
-      None => (0, true),
-    };
     let width = if self.ascii { len } else { width(text) as u32 };
     let start = self.text_buf.len() as u32;
     self.text_buf.push_str(text);
+    let make = |run| {
+      if matches!(bytes.last(), Some(b' ' | b'\t')) { Op::Padded(run) } else { Op::Text(run) }
+    };
     if run_open {
-      let run = self.runs.last_mut().unwrap();
-      run.len += len;
-      run.width += width;
-      run.trailing = if blank { run.trailing + trailing } else { trailing };
-      run.blank &= blank;
+      let op = self.ops.last_mut().unwrap();
+      let (Op::Text(run) | Op::Padded(run)) = *op else { unreachable!() };
+      *op = make(Run { start: run.start, len: run.len + len, width: run.width + width });
       true
     } else {
-      self.runs.push(Run { start, len, width, trailing, blank });
-      self.push(Op::Text(self.runs.len() as u32 - 1));
+      self.push(make(Run { start, len, width }));
       bytes != b" "
     }
   }
@@ -1310,7 +1293,6 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, ascii: bool, output:
   let old = std::mem::take(&mut buffers.compiled);
   let mut compiled = Compiled {
     ops: old.ops,
-    runs: old.runs,
     text_buf: old.text_buf,
     texts: recycle(old.texts),
     parts: old.parts,
@@ -1381,7 +1363,6 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, ascii: bool, output:
   }
   buffers.compiled = Compiled {
     ops: compiled.ops,
-    runs: compiled.runs,
     text_buf: compiled.text_buf,
     texts: recycle(compiled.texts),
     parts: compiled.parts,
@@ -1462,11 +1443,11 @@ impl Printer<'_, '_, '_> {
         true
       };
       match op {
-        Op::Text(run) => {
+        Op::Text(run) | Op::Padded(run) => {
           if in_place {
             start += 1;
           }
-          self.process_run(code.runs[run as usize], indent);
+          self.process_run(run, indent);
         }
         Op::Line(line) => {
           if in_place {
@@ -1795,17 +1776,19 @@ impl Printer<'_, '_, '_> {
           cur.start = at_pos + len;
           continue;
         }
-        Op::Text(run) => {
+        Op::Text(run) | Op::Padded(run) => {
           if remaining_width < 0 || return_false_if_more_strings_found {
             break false;
           }
           cur.start = at_pos + 1;
-          let run = code.runs[run as usize];
           output_length += run.len as isize;
-          trailing_whitespace = if run.blank {
-            trailing_whitespace + run.trailing as isize
+          trailing_whitespace = if matches!(op, Op::Padded(_)) {
+            let bytes =
+              &code.text_buf.as_bytes()[run.start as usize..(run.start + run.len) as usize];
+            let count = bytes.iter().rev().take_while(|&&b| matches!(b, b' ' | b'\t')).count();
+            if count == bytes.len() { trailing_whitespace + count as isize } else { count as isize }
           } else {
-            run.trailing as isize
+            0
           };
           remaining_width -= run.width as isize;
           continue;
@@ -1826,19 +1809,7 @@ impl Printer<'_, '_, '_> {
       let mode = cur.mode;
       match op {
         Op::Directive(_) | Op::AlwaysFits { .. } => {}
-        Op::Text(run) => {
-          if return_false_if_more_strings_found {
-            break false;
-          }
-          let run = code.runs[run as usize];
-          output_length += run.len as isize;
-          trailing_whitespace = if run.blank {
-            trailing_whitespace + run.trailing as isize
-          } else {
-            run.trailing as isize
-          };
-          remaining_width -= run.width as isize;
-        }
+        Op::Text(_) | Op::Padded(_) => unreachable!("a reference only points to a group"),
         Op::Line(line) => {
           if matches!(mode, Mode::Flat | Mode::ForceFlat) {
             if line.is_for_trivia() {

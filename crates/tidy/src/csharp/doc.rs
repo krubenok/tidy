@@ -112,6 +112,8 @@ impl<'a> Doc<'a> {
 pub struct Piece {
   at: u32,
   len: u32,
+  /// Whether it has ops whose printing a group's mode changes.
+  effects: bool,
 }
 
 /// A list of docs in the arena.
@@ -790,7 +792,9 @@ impl Stream {
 
   /// The piece again, here.
   pub(crate) fn call(&mut self, piece: Piece) {
-    self.effects += 1;
+    if piece.effects {
+      self.effects += 1;
+    }
     if self.tracked {
       #[cfg(tidy_bench)]
       if self.scans.iter().any(|it| it.depth == self.frames.len() as u32) {
@@ -984,26 +988,41 @@ impl Stream {
   }
 
   /// Opens a piece, written to the side: `close_piece` closes it.
-  pub(crate) fn open_piece(&mut self) -> (u32, bool) {
+  pub(crate) fn open_piece(&mut self) -> (u32, bool, u32) {
     let at = self.push(Op::Detached { len: 0 });
-    (at, self.begin(Kind::Concat))
+    (at, self.begin(Kind::Concat), self.effects)
   }
 
-  pub(crate) fn close_piece(&mut self, (at, begun): (u32, bool)) -> Piece {
+  pub(crate) fn close_piece(&mut self, (at, begun, effects): (u32, bool, u32)) -> Piece {
     self.end(begun);
     self.close(at);
     let len = self.ops[at as usize].len();
-    Piece { at: at + 1, len: len - 1 }
+    Piece { at: at + 1, len: len - 1, effects: self.effects != effects }
+  }
+
+  /// Where the next doc starts, and the effects so far, for `part_of`: a text doesn't join a run before it.
+  pub(crate) fn mark(&mut self) -> (u32, u32) {
+    self.run = false;
+    (self.ops.len() as u32, self.effects)
+  }
+
+  /// The doc written between two marks, as a piece to call.
+  pub(crate) fn part_of(
+    &self,
+    (start, effects): (u32, u32),
+    (end, end_effects): (u32, u32),
+  ) -> Piece {
+    Piece { at: start, len: end - start, effects: effects != end_effects }
   }
 
   /// Opens a piece written in a `ForceFlat`: `close_flat_piece` closes it.
-  pub(crate) fn open_flat_piece(&mut self) -> (u32, bool) {
+  pub(crate) fn open_flat_piece(&mut self) -> (u32, bool, u32) {
     self.force_flat += 1;
     self.tracked = true;
     self.open_piece()
   }
 
-  pub(crate) fn close_flat_piece(&mut self, open: (u32, bool)) -> Piece {
+  pub(crate) fn close_flat_piece(&mut self, open: (u32, bool, u32)) -> Piece {
     let piece = self.close_piece(open);
     self.force_flat -= 1;
     self.update();
@@ -1081,7 +1100,7 @@ impl Stream {
     while at < end {
       let op = self.ops[at as usize];
       if let Op::Indent { len } = op
-        && self.contains_break(Piece { at, len })
+        && self.contains_break(Piece { at, len, effects: true })
       {
         return true;
       }

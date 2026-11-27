@@ -53,7 +53,7 @@ pub(crate) struct Rest {
   piece: bool,
   indent: Option<(u32, bool)>,
   concat: bool,
-  side: Option<(u32, bool)>,
+  side: Option<(u32, bool, u32)>,
 }
 
 impl Rest {

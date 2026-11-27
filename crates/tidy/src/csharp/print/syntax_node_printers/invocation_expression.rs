@@ -156,11 +156,20 @@ pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) {
     return print_expanded(&printed_nodes, &groups, should_merge_first_two_groups, c);
   }
 
-  // Each doc is in both options, and the docs decide which: they print to the side.
-  for printed in printed_nodes.iter_mut() {
-    let part = *printed;
-    printed.doc = c.piece(|c| print_node(&part, c));
-  }
+  // Each doc is in both options, and the docs decide which: they print to the side, as the one line option, and
+  // the expanded option calls each.
+  let one_line = c.piece(|c| {
+    c.concat(|c| {
+      let mut start = c.out.mark();
+      for printed in printed_nodes.iter_mut() {
+        let part = *printed;
+        print_node(&part, c);
+        let end = c.out.mark();
+        printed.doc = Doc::Piece(c.out.part_of(start, end));
+        start = end;
+      }
+    })
+  });
   let expanded_only = printed_nodes.iter().skip(1).any(|it| c.contains_break(it.doc))
     || (printed_nodes[0].node.kind() == SyntaxKind::ParenthesizedExpression
       && c.out.indent_in_group_contains_break(printed_nodes[0].doc));
@@ -168,18 +177,11 @@ pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) {
     print_expanded(&printed_nodes, &groups, should_merge_first_two_groups, c)
   } else {
     c.conditional_group(|c| {
-      c.option(|c| {
-        c.concat(|c| {
-          for printed in &printed_nodes {
-            c.emit(printed.doc);
-          }
-        })
-      });
+      c.option(|c| c.emit(one_line));
       c.option(|c| print_expanded(&printed_nodes, &groups, should_merge_first_two_groups, c));
     })
   }
 }
-
 /// Writes the doc of a node of a chain: in place, or its piece.
 fn print_node<'a>(printed: &PrintedNode<'a>, c: &mut Context<'a>) {
   if !printed.doc.is_null() {

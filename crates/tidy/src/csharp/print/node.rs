@@ -22,7 +22,7 @@ pub(crate) fn print<'a>(node: Node<'a>, c: &mut Context<'a>) {
   }
   c.state.printing_depth += 1;
   #[cfg(tidy_bench)]
-  crate::csharp::profile::count(11, 1);
+  crate::csharp::profile::count(8, 1);
   dispatch(node, c);
   c.state.printing_depth -= 1;
 }

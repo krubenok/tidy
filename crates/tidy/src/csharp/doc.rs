@@ -1451,7 +1451,7 @@ fn print_stream(buffers: &mut Buffers, options: &PrintOptions<'_>, output: &mut 
   let start = std::time::Instant::now();
   buffers.stream.propagate(&mut buffers.tasks, &mut buffers.groups);
   #[cfg(tidy_bench)]
-  super::profile::lap(5, start);
+  super::profile::lap(2, start);
   #[cfg(tidy_bench)]
   for op in &buffers.stream.ops {
     use super::profile::count;

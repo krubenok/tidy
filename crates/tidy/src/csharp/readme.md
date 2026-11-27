@@ -4,7 +4,7 @@ tidy formats C# as [CSharpier](https://github.com/belav/csharpier) 1.4.1 does, w
 goal is CSharpier's output, byte for byte, for every file that Roslyn parses without errors.
 
 ```text
-text ─ parse::parse ─→ syntax::Tree ─ print::print ─→ doc::Doc ─ doc::print ─→ String
+text ─ parse::parse ─→ syntax::Tree ─ print::print ─→ doc::Stream ─ doc::print ─→ String
 ```
 
 ## Layout
@@ -20,12 +20,12 @@ text ─ parse::parse ─→ syntax::Tree ─ print::print ─→ doc::Doc ─ d
     `ToFullString()`).
   - `dump.rs` writes and reads a text form of trees, which the Roslyn oracle writes too.
 - `parse/`: the parser, which builds the tree Roslyn builds.
-- `print/`: CSharpier's `SyntaxPrinter`, from nodes to docs.
-- `doc.rs`: CSharpier's docs and its `DocPrinter`, `DocFitter`, `PropagateBreaks` and `DocSerializer`. CSharpier's
-  printer is not Prettier's, so this is not `crate::doc`. `PropagateBreaks` compiles the doc as it walks it, into a
-  flat stream of ops, which `DocPrinter` and `DocFitter` walk instead of the tree: containers know where they end,
-  concats are gone, texts next to each other are one run measured once, and a group in the tree twice is compiled
-  once. That prints the same as CSharpier, which walks each doc.
+- `print/`: CSharpier's `SyntaxPrinter`, which writes the doc of each node into a `doc::Stream` as it goes.
+- `doc.rs`: CSharpier's docs, as a flat stream of ops, and its `DocPrinter`, `DocFitter`, `PropagateBreaks` and
+  `DocSerializer`. CSharpier's printer is not Prettier's, so this is not `crate::doc`. A container is an op with the
+  number of ops of its contents, which follow it; concats are gone, and texts next to each other are one run,
+  measured once. `DocPrinter` and `DocFitter` walk ranges of ops, which prints the same as CSharpier's walk of the
+  tree.
 - `preprocessor.rs`: CSharpier's `PreprocessorSymbols`. After formatting, CSharpier parses its output again with each
   set of symbols that turns on a branch of an `#if`, and prints it again, so the code of every branch is formatted.
 - `mod.rs`: options, and the whole run, CSharpier's `CSharpFormatter.FormatAsync`.
@@ -86,23 +86,38 @@ end with `_Tabs` indent with tabs. The oracle's `format` prints all of them as t
 
 Where a hot path departs from CSharpier's code, it prints the same, and says why where it does:
 
-- `doc.rs` compiles the doc as `PropagateBreaks` walks it (recursively, with an explicit stack fallback past depth
-  256), and `DocPrinter` and `DocFitter` walk the compiled ops (above). Adjacent texts are coalesced into a single
-  contiguous buffer (`Compiled::text_buf`) so each run prints with one `push_str`, keeping a leading standalone `" "`
-  isolated to preserve `skip_next_new_line` semantics. A text op holds the run's range and width in place; only
-  runs ending in a space or tab need to be checked for trailing whitespace when measuring. A group with no lines,
-  `IfBreak`s, ids or comments in it prints the same in any mode, so it is printed in place, without measuring it.
-- A fixed-size concat stores its header and child docs together in one arena allocation. It still has the same
-  mutable children as a concat built from a list.
+- The printers write the doc as they walk the tree, into a flat stream (`doc::Stream`), instead of a tree of docs
+  that a second walk compiles. `c.group(|c| ...)` is `Doc.Group(...)`, `c.concat(|c| ...)` is `Doc.Concat(...)`, and
+  each printer writes one doc. Adjacent texts join one run in one buffer, so each run prints with one `push_str`;
+  a standalone `" "` at the start of a run stays alone, for `skip_next_new_line`.
+- A doc that CSharpier prints before something that comes before it in the doc, or uses twice, is a piece: written
+  to the side, and called where it goes, once or more, as CSharpier uses the same doc. That keeps CSharpier's order
+  of printing nodes, so group ids number the same and `PrintingContextState` changes the same. Tokens, which number
+  no groups, print in the order of the doc where CSharpier prints them earlier or later: that can only differ when
+  `NextTriviaNeedsLine` is set, which `check_order` counts for the oracle, and which never happens in the corpus.
+- What CSharpier looks at in a doc after making it, the stream finds as it writes: `RemoveInitialDoubleHardLine` is a
+  scan that follows the first doc of each list, counting the docs of concats only while it does; `ContainsBreak`
+  looks at the ops of a piece; `CompilationUnit` keeps track of the docs of its concat when the file ends with
+  trivia. The leading trivia of a token is a short list of leaf docs, which `ExpressionStatement` and
+  `CompilationUnit` change before they write it.
+- `PropagateBreaks` is a walk of the stream once it's written: calls where they are, the options of a conditional
+  group last first, and each group once, as `alreadyVisitedSet` does. Lines written in a `ForceFlat` note whether
+  they are items of a concat, which the walk turns into texts.
+- A member chain prints its docs once, as the one-line option, whose parts the expanded option calls; when the
+  syntax alone decides between them, they print in place. A group with no lines, `IfBreak`s, ids or comments in
+  it, nor calls of pieces that have them, prints the same in any mode, so it is printed in place, without measuring
+  it.
+- The serializer (`cfg(tidy_bench)`) writes the stream with markers, each text an op and concats and nulls kept, and
+  reads it back as CSharpier's `DocSerializer` writes the tree.
 - Group ids are dense `u32` integers (`GroupId`) instead of formatted strings; CSharpier's `"Prefix #N"` / `"Group_N"`
-  names are only materialized in `print::serialize` (`#[cfg(tidy_bench)]`).
+  names are only materialized for the serializer.
 - Texts of an ASCII file are measured by their length: the printers add only ASCII.
 - The lexer precomputes per-token trivia and special-text flags in `TokenData`'s padding byte (`token_flags`), so
   `token::print`, `print_with_suffix`, and trivia printers take an O(1) fast path when a token has only whitespace
-  and line breaks around it.
+  and line breaks around them.
 - `invocation_expression::print_member_chain` fast-paths non-chained `a.b` and simple `foo(x)` calls without
-  allocating intermediate chain vectors. The enclosing interpolated string sets a flag while printing its contents,
-  so a chain needn't walk its ancestors to find it.
+  building chain vectors. The enclosing interpolated string sets a flag while printing its contents, so a chain
+  needn't walk its ancestors to find it.
 - Usings compare UTF-8 bytes with a table of ASCII collation weights. Above ASCII their order is code point order.
 - `Tree::has_directives` records during lexing whether any directive trivia was seen, so preprocessor symbol
   collection and `Node::contains_directives` skip full trivia scans on directive-free files.

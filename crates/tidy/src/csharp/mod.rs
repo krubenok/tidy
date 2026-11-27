@@ -1,7 +1,7 @@
 //! C# as CSharpier 1.4.1 formats it, with a port of its printer, over a parser that builds Roslyn's syntax trees.
 //!
 //! ```text
-//! text ─ parse::parse ─→ syntax::Tree ─ print::print ─→ doc::Doc ─ doc::print ─→ String
+//! text ─ parse::parse ─→ syntax::Tree ─ print::print ─→ doc::Stream ─ doc::print ─→ String
 //! ```
 //!
 //! As CSharpier does, the formatted text is parsed and printed again with each set of preprocessor symbols that
@@ -105,8 +105,8 @@ pub(crate) mod profile {
   use std::time::Instant;
 
   thread_local! {
-    pub static PHASES: Cell<[u64; 12]> = const { Cell::new([0; 12]) };
-    pub static COUNTS: Cell<[u64; 14]> = const { Cell::new([0; 14]) };
+    pub static PHASES: Cell<[u64; 10]> = const { Cell::new([0; 10]) };
+    pub static COUNTS: Cell<[u64; 11]> = const { Cell::new([0; 11]) };
     pub static REPASS: Cell<bool> = const { Cell::new(false) };
   }
 
@@ -119,7 +119,7 @@ pub(crate) mod profile {
   /// Adds the time since `start` to `phase`, and returns now.
   pub fn lap(phase: usize, start: Instant) -> Instant {
     let now = Instant::now();
-    let at = phase + if REPASS.get() { 6 } else { 0 };
+    let at = phase + if REPASS.get() { 5 } else { 0 };
     let mut phases = PHASES.get();
     phases[at] += (now - start).as_nanos() as u64;
     PHASES.set(phases);
@@ -163,15 +163,15 @@ fn begins_with_auto_generated_comment(tree: &Tree) -> bool {
 pub mod bench {
   use super::*;
 
-  /// Nanoseconds spent in each phase on this thread, for profiles: parse, build, compile, print, lex (in parse) and propagate, for the first
+  /// Nanoseconds spent in each phase on this thread, for profiles: parse, build, propagate, print and lex (in parse), for the first
   /// pass and then for the passes of preprocessor symbols.
-  pub fn take_phases() -> [u64; 12] {
+  pub fn take_phases() -> [u64; 10] {
     profile::PHASES.take()
   }
 
-  /// Counts for profiles: ops, texts, lines, groups, plain groups, indents, if-breaks, calls; concats, their items,
-  /// groups made, nodes; tokens printed out of order where it could matter, and scans that met a piece.
-  pub fn take_counts() -> [u64; 14] {
+  /// Counts for profiles: ops, texts, lines, groups, plain groups, indents, if-breaks, calls, nodes, tokens printed
+  /// out of order where it could matter, and scans that met a piece.
+  pub fn take_counts() -> [u64; 11] {
     profile::COUNTS.take()
   }
 

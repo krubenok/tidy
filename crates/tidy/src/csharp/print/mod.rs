@@ -1,5 +1,6 @@
-//! CSharpier's printer: its `SyntaxPrinter`, from Roslyn's syntax nodes to docs. Each file ports the CSharpier file of
-//! the same name, and each function the method of the same name.
+//! CSharpier's printer: its `SyntaxPrinter`, from Roslyn's syntax nodes to docs, which it writes into a stream as it
+//! goes: each printer writes one doc. Each file ports the CSharpier file of the same name, and each function the
+//! method of the same name.
 
 mod argument_list_like_syntax;
 mod argument_list_with_trailing_lambda;
@@ -72,7 +73,7 @@ fn print_in(
     return Err(Error::TooDeep);
   }
   #[cfg(tidy_bench)]
-  super::profile::count(13, context.out.missed as u64);
+  super::profile::count(10, context.out.missed as u64);
   doc::print(context.out, options, output);
   Ok(())
 }
@@ -322,7 +323,7 @@ impl<'a> Context<'a> {
   pub fn check_order(&self) {
     #[cfg(tidy_bench)]
     if self.state.next_trivia_needs_line {
-      super::profile::count(12, 1);
+      super::profile::count(9, 1);
     }
   }
 

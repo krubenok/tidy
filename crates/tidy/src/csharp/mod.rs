@@ -145,6 +145,13 @@ pub mod bench {
     Ok(output)
   }
 
+  /// Prints a tree into `output` once, as `print_dump` does, for the print bench: the tree is loaded beforehand.
+  pub fn print_tree(tree: &Tree, options: &Options, output: &mut String) -> Result<(), Error> {
+    let print = print_options(options, tree.text());
+    output.clear();
+    print::print(tree, &print, output)
+  }
+
   /// The doc of a tree in the text form, as CSharpier's `DocSerializer` writes it.
   pub fn doc_dump(dump: &str) -> Result<String, String> {
     let tree = Tree::load(dump)?;

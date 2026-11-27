@@ -21,10 +21,11 @@ mod trailing_comma;
 mod unhandled_node;
 mod using_directives;
 
-use super::doc::{self, Doc, Docs, PrintOptions};
+use super::doc::{self, Doc, Docs, GroupId, PrintOptions};
 use super::syntax::{Tree, Trivia};
 use crate::Error;
 use bumpalo::Bump;
+#[cfg(tidy_bench)]
 use rustc_hash::FxHashMap;
 
 /// Prints `tree` into `output`.
@@ -77,10 +78,10 @@ pub(crate) fn serialize(tree: &Tree) -> String {
     Some(at) if text[..at].ends_with('\r') => "\r\n",
     _ => "\n",
   };
-  let mut context = Context::new(Docs::new(&bump), line_ending, text);
+  let mut context = Context::new_with_names(Docs::new(&bump), line_ending, text);
   let document = node::print(tree.root(), &mut context);
   doc::propagate_breaks(document);
-  doc::serialize(document)
+  doc::serialize(document, context.group_names.as_deref().unwrap_or(&[]))
 }
 
 /// CSharpier's `CSharpPrintingContext`.
@@ -91,8 +92,13 @@ pub(crate) struct Context<'a> {
   pub state: State<'a>,
   /// Whether the text has `csharpier-ignore` comments: if not, nodes needn't be checked for them.
   pub ignores: bool,
+  next_id: u32,
+  #[cfg(tidy_bench)]
   group_numbers: FxHashMap<&'static str, u32>,
+  #[cfg(tidy_bench)]
   next_group: u32,
+  #[cfg(tidy_bench)]
+  group_names: Option<Vec<&'a str>>,
 }
 
 /// `PrintingContextState`.
@@ -113,21 +119,43 @@ impl<'a> Context<'a> {
       line_ending: d.str(line_ending),
       state: State::default(),
       ignores: text.contains("csharpier-ignore"),
+      next_id: 0,
+      #[cfg(tidy_bench)]
       group_numbers: FxHashMap::default(),
+      #[cfg(tidy_bench)]
       next_group: 0,
+      #[cfg(tidy_bench)]
+      group_names: None,
     }
   }
 
+  #[cfg(tidy_bench)]
+  fn new_with_names(d: Docs<'a>, line_ending: &str, text: &str) -> Self {
+    let mut c = Self::new(d, line_ending, text);
+    c.group_names = Some(Vec::new());
+    c
+  }
+
   /// `GroupFor`: `value` with a number, `"LambdaArguments #2"`.
-  pub fn group_for(&mut self, value: &'static str) -> &'a str {
-    let number = self.group_numbers.entry(value).or_default();
-    *number += 1;
-    let number = *number;
-    self.numbered(value, " #", number)
+  #[inline]
+  pub fn group_for(&mut self, value: &'static str) -> GroupId {
+    let id = self.next_id;
+    self.next_id += 1;
+    #[cfg(tidy_bench)]
+    if let Some(names) = &mut self.group_names {
+      let number = self.group_numbers.entry(value).or_default();
+      *number += 1;
+      let number = *number;
+      let name = Self::numbered(self.d.bump, value, " #", number);
+      names.push(name);
+    }
+    let _ = value;
+    GroupId(id)
   }
 
   /// `prefix`, `infix` and `number`, in the arena.
-  fn numbered(&self, prefix: &str, infix: &str, number: u32) -> &'a str {
+  #[cfg(tidy_bench)]
+  fn numbered(bump: &'a Bump, prefix: &str, infix: &str, number: u32) -> &'a str {
     let mut digits = [0u8; 10];
     let mut at = digits.len();
     let mut rest = number;
@@ -140,7 +168,7 @@ impl<'a> Context<'a> {
       }
     }
     let mut text =
-      bumpalo::collections::String::with_capacity_in(prefix.len() + infix.len() + 10, self.d.bump);
+      bumpalo::collections::String::with_capacity_in(prefix.len() + infix.len() + 10, bump);
     text.push_str(prefix);
     text.push_str(infix);
     text.extend(digits[at..].iter().map(|it| *it as char));
@@ -148,16 +176,25 @@ impl<'a> Context<'a> {
   }
 
   /// `Doc.NextGroupId()`, after `prefix`.
-  pub fn next_group_id(&mut self, prefix: &str) -> &'a str {
-    self.next_group += 1;
-    self.numbered(prefix, "Group_", self.next_group)
+  #[inline]
+  pub fn next_group_id(&mut self, prefix: &str) -> GroupId {
+    let id = self.next_id;
+    self.next_id += 1;
+    #[cfg(tidy_bench)]
+    if let Some(names) = &mut self.group_names {
+      self.next_group += 1;
+      let name = Self::numbered(self.d.bump, prefix, "Group_", self.next_group);
+      names.push(name);
+    }
+    let _ = prefix;
+    GroupId(id)
   }
 }
 
 /// What the printers use.
 mod prelude {
   pub(super) use super::super::doc::{
-    Doc, contains_break, dotnet_trim, remove_initial_double_hard_line,
+    Doc, GroupId, contains_break, dotnet_trim, remove_initial_double_hard_line,
     remove_initial_double_hard_line_list,
   };
   pub(super) use super::super::syntax::{

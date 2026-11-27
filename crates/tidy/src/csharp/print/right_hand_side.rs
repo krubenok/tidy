@@ -22,7 +22,7 @@ pub(crate) fn print<'a>(
 ) -> Doc<'a> {
   let d = c.d;
   let layout = determine_layout(left_node, right_node);
-  let group_id = if layout == Layout::Fluid { c.next_group_id("Fluid") } else { "" };
+  let group_id = if layout == Layout::Fluid { c.next_group_id("Fluid") } else { GroupId::NONE };
   match layout {
     Layout::BasicConcatWithoutLine => {
       let right = node::print(right_node, c);

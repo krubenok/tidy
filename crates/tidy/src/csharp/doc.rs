@@ -6,8 +6,15 @@
 
 use bumpalo::Bump;
 use bumpalo::collections::Vec as BumpVec;
-use rustc_hash::FxHashMap;
 use std::cell::Cell;
+
+/// A group identifier: a dense index into `Printer::group_modes`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GroupId(pub(crate) u32);
+
+impl GroupId {
+  pub const NONE: GroupId = GroupId(NONE);
+}
 
 /// A line, CSharpier's `LineDoc` and its kinds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,7 +198,7 @@ pub struct Group<'a> {
   /// Where the printer's compiled doc has it, or `NONE`: whether `PropagateBreaks` has been through it, its
   /// `alreadyVisitedSet`.
   compiled: Cell<u32>,
-  pub id: Option<&'a str>,
+  pub id: Option<GroupId>,
   /// A conditional group's options; its contents are the first.
   pub options: Option<&'a [Doc<'a>]>,
 }
@@ -211,7 +218,7 @@ impl std::fmt::Debug for Group<'_> {
 pub struct IfBreak<'a> {
   pub break_contents: Doc<'a>,
   pub flat_contents: Doc<'a>,
-  pub id: Option<&'a str>,
+  pub id: Option<GroupId>,
   #[cfg_attr(not(tidy_bench), allow(dead_code, reason = "for the serializer"))]
   pub indent_if_break: bool,
 }
@@ -282,7 +289,7 @@ impl<'a> Docs<'a> {
   /// `Doc.GroupWithId` of a concat.
   pub fn group_with_id_of(
     self,
-    id: &'a str,
+    id: GroupId,
     docs: impl IntoIterator<Item = Doc<'a>, IntoIter: ExactSizeIterator>,
   ) -> Doc<'a> {
     let contents = self.concat(docs);
@@ -304,7 +311,7 @@ impl<'a> Docs<'a> {
   }
 
   /// `Doc.GroupWithId`.
-  pub fn group_with_id(self, id: Option<&'a str>, contents: Doc<'a>) -> Doc<'a> {
+  pub fn group_with_id(self, id: Option<GroupId>, contents: Doc<'a>) -> Doc<'a> {
     Doc::Group(self.bump.alloc(Group {
       contents: Cell::new(contents),
       broken: Cell::new(false),
@@ -353,7 +360,7 @@ impl<'a> Docs<'a> {
     self,
     break_contents: Doc<'a>,
     flat_contents: Doc<'a>,
-    id: Option<&'a str>,
+    id: Option<GroupId>,
   ) -> Doc<'a> {
     Doc::IfBreak(self.bump.alloc(IfBreak {
       break_contents,
@@ -364,7 +371,7 @@ impl<'a> Docs<'a> {
   }
 
   /// `Doc.IndentIfBreak`.
-  pub fn indent_if_break(self, contents: Doc<'a>, id: &'a str) -> Doc<'a> {
+  pub fn indent_if_break(self, contents: Doc<'a>, id: GroupId) -> Doc<'a> {
     let break_contents = self.indent(contents);
     Doc::IfBreak(self.bump.alloc(IfBreak {
       break_contents,
@@ -690,8 +697,8 @@ struct Compiled<'a> {
   texts: Vec<&'a str>,
   /// For each conditional group: how many options it has, the `Part` of its contents, and the `Part` of each option.
   parts: Vec<u32>,
-  /// Group ids, numbered.
-  ids: FxHashMap<usize, u32>,
+  /// One past the largest `GroupId` seen, to size `Printer::group_modes`.
+  id_count: u32,
   /// How many ops have been made that a group's mode changes: what makes a group not `Plain`.
   effects: u32,
   /// Whether every text is ASCII, so its width is its length.
@@ -742,22 +749,21 @@ impl<'a> Compiled<'a> {
     self.text_buf.clear();
     self.texts.clear();
     self.parts.clear();
-    self.ids.clear();
+    self.id_count = 0;
     self.effects = 0;
   }
 
   #[inline(always)]
-  fn id(&mut self, id: Option<&str>) -> u32 {
+  fn id(&mut self, id: Option<GroupId>) -> u32 {
     match id {
       None => NONE,
-      Some(id) => self.id_slow(id),
+      Some(GroupId(id)) => {
+        if id != NONE && id >= self.id_count {
+          self.id_count = id + 1;
+        }
+        id
+      }
     }
-  }
-
-  #[cold]
-  fn id_slow(&mut self, id: &str) -> u32 {
-    let next = self.ids.len() as u32;
-    *self.ids.entry(id.as_ptr() as usize).or_insert(next)
   }
 
   #[inline]
@@ -1305,7 +1311,7 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, ascii: bool, output:
     text_buf: old.text_buf,
     texts: recycle(old.texts),
     parts: old.parts,
-    ids: old.ids,
+    id_count: 0,
     effects: 0,
     ascii: false,
   };
@@ -1338,7 +1344,7 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, ascii: bool, output:
   });
   let mut group_modes = std::mem::take(&mut buffers.group_modes);
   group_modes.clear();
-  group_modes.resize(compiled.ids.len(), None);
+  group_modes.resize(compiled.id_count as usize, None);
   buffers.region_indents.clear();
   let mut printer = Printer {
     code: &compiled,
@@ -1376,7 +1382,7 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, ascii: bool, output:
     text_buf: compiled.text_buf,
     texts: recycle(compiled.texts),
     parts: compiled.parts,
-    ids: compiled.ids,
+    id_count: 0,
     effects: 0,
     ascii: false,
   };
@@ -1753,56 +1759,68 @@ impl Printer<'_, '_, '_> {
     let mut output_length: isize = 0;
     let mut trailing_whitespace: isize = 0;
     let mut return_false_if_more_strings_found = false;
-    scratch.push(next);
+    let mut cur = next;
     let mut x = 0;
-    let result = 'fits: loop {
-      let (mut at, mut op, mode, in_place) = loop {
-        match scratch.last_mut() {
-          Some(top) if top.start < top.end => {
-            let cur = top.start;
-            let op = ops[cur as usize];
-            match op {
-              Op::Plain { .. } | Op::Indent { .. } | Op::Part { .. } => {
-                top.start = cur + 1;
-                continue;
-              }
-              Op::Group { id: NONE, broken: false, .. } => {
-                top.start = cur + 1;
-                continue;
-              }
-              Op::ForceFlat { .. } if top.mode == Mode::ForceFlat => {
-                top.start = cur + 1;
-                continue;
-              }
-              Op::AlwaysFits { len } => {
-                top.start = cur + len;
-                continue;
-              }
-              Op::Ref(target) => {
-                top.start = cur + 1;
-                break (target, ops[target as usize], top.mode, false);
-              }
-              _ => break (cur, op, top.mode, true),
-            }
-          }
-          Some(_) => {
-            scratch.pop();
-          }
-          None if x < self.remaining.len() => {
-            x += 1;
-            scratch.push(self.remaining[self.remaining.len() - x]);
-          }
-          None => break 'fits remaining_width > 0,
+    let result = loop {
+      if cur.start >= cur.end {
+        if let Some(popped) = scratch.pop() {
+          cur = popped;
+          continue;
         }
-      };
+        if x < self.remaining.len() {
+          x += 1;
+          cur = self.remaining[self.remaining.len() - x];
+          continue;
+        }
+        break remaining_width > 0;
+      }
+      let at_pos = cur.start;
+      let mut op = ops[at_pos as usize];
+      match op {
+        Op::Plain { .. }
+        | Op::Indent { .. }
+        | Op::Part { .. }
+        | Op::Group { id: NONE, broken: false, .. } => {
+          cur.start = at_pos + 1;
+          continue;
+        }
+        Op::ForceFlat { .. } if cur.mode == Mode::ForceFlat => {
+          cur.start = at_pos + 1;
+          continue;
+        }
+        Op::AlwaysFits { len } => {
+          cur.start = at_pos + len;
+          continue;
+        }
+        Op::Text(run) => {
+          if remaining_width < 0 || return_false_if_more_strings_found {
+            break false;
+          }
+          cur.start = at_pos + 1;
+          let run = code.runs[run as usize];
+          output_length += run.len as isize;
+          trailing_whitespace = if run.blank {
+            trailing_whitespace + run.trailing as isize
+          } else {
+            run.trailing as isize
+          };
+          remaining_width -= run.width as isize;
+          continue;
+        }
+        _ => {}
+      }
       if remaining_width < 0 {
         break false;
       }
-      if in_place {
-        scratch.last_mut().unwrap().start += op.len();
-      }
-      let _ = &mut at;
-      let _ = &mut op;
+      let at = if let Op::Ref(target) = op {
+        cur.start = at_pos + 1;
+        op = ops[target as usize];
+        target
+      } else {
+        cur.start = at_pos + op.len();
+        at_pos
+      };
+      let mode = cur.mode;
       match op {
         Op::Directive(_) | Op::AlwaysFits { .. } => {}
         Op::Text(run) => {
@@ -1836,10 +1854,13 @@ impl Printer<'_, '_, '_> {
         }
         Op::Group { len, id, broken } => {
           let group_mode = if broken { Mode::Break } else { mode };
-          scratch.push(Command { start: at + 1, end: at + len, indent: 0, mode: group_mode });
           if id != NONE {
             self.group_modes[id as usize] = Some(group_mode);
           }
+          if cur.start < cur.end {
+            scratch.push(cur);
+          }
+          cur = Command { start: at + 1, end: at + len, indent: 0, mode: group_mode };
         }
         Op::Conditional { broken, parts, .. } => {
           let group_mode = if broken { Mode::Break } else { mode };
@@ -1848,10 +1869,16 @@ impl Printer<'_, '_, '_> {
             _ => parts + 1,
           };
           let (start, end) = code.part(part);
-          scratch.push(Command { start, end, indent: 0, mode: group_mode });
+          if cur.start < cur.end {
+            scratch.push(cur);
+          }
+          cur = Command { start, end, indent: 0, mode: group_mode };
         }
         Op::Indent { len } | Op::Part { len } | Op::Plain { len } => {
-          scratch.push(Command { start: at + 1, end: at + len, indent: 0, mode });
+          if cur.start < cur.end {
+            scratch.push(cur);
+          }
+          cur = Command { start: at + 1, end: at + len, indent: 0, mode };
         }
         Op::IfBreak { len, flat, id } => {
           let if_break_mode = match id {
@@ -1860,7 +1887,10 @@ impl Printer<'_, '_, '_> {
           };
           let (start, end) =
             if if_break_mode == Mode::Break { (at + 1, at + flat) } else { (at + flat, at + len) };
-          scratch.push(Command { start, end, indent: 0, mode });
+          if cur.start < cur.end {
+            scratch.push(cur);
+          }
+          cur = Command { start, end, indent: 0, mode };
         }
         Op::Trim => {
           output_length -= trailing_whitespace;
@@ -1874,7 +1904,10 @@ impl Printer<'_, '_, '_> {
         }
         Op::Region(..) => break false,
         Op::ForceFlat { len } => {
-          scratch.push(Command { start: at + 1, end: at + len, indent: 0, mode: Mode::ForceFlat });
+          if cur.start < cur.end {
+            scratch.push(cur);
+          }
+          cur = Command { start: at + 1, end: at + len, indent: 0, mode: Mode::ForceFlat };
         }
         Op::Ref(_) => unreachable!(),
       }
@@ -1888,15 +1921,22 @@ impl Printer<'_, '_, '_> {
 
 /// `DocSerializer.Serialize`: the doc as CSharpier writes it, to compare with the oracle's `doc` command.
 #[cfg(tidy_bench)]
-pub fn serialize(doc: Doc<'_>) -> String {
+pub fn serialize(doc: Doc<'_>, group_names: &[&str]) -> String {
   let mut out = String::new();
-  serialize_into(doc, &mut out, 0, None);
+  serialize_into(doc, group_names, &mut out, 0, None);
   out
 }
 
 #[cfg(tidy_bench)]
-fn serialize_into<'a>(doc: Doc<'a>, out: &mut String, indent: usize, parent: Option<Doc<'a>>) {
+fn serialize_into<'a>(
+  doc: Doc<'a>,
+  group_names: &[&str],
+  out: &mut String,
+  indent: usize,
+  parent: Option<Doc<'a>>,
+) {
   let pad = |out: &mut String, by: usize| out.extend(std::iter::repeat_n(' ', by * 4));
+  let group_name = |id: GroupId| group_names.get(id.0 as usize).copied().unwrap_or("");
   match doc {
     Doc::Null => {
       pad(out, indent);
@@ -1905,7 +1945,7 @@ fn serialize_into<'a>(doc: Doc<'a>, out: &mut String, indent: usize, parent: Opt
     Doc::AlwaysFits(contents) => {
       pad(out, indent);
       out.push_str("Doc.AlwaysFits(\n");
-      serialize_into(contents.get(), out, indent + 1, Some(doc));
+      serialize_into(contents.get(), group_names, out, indent + 1, Some(doc));
       out.push('\n');
       pad(out, indent);
       out.push(')');
@@ -1948,7 +1988,7 @@ fn serialize_into<'a>(doc: Doc<'a>, out: &mut String, indent: usize, parent: Opt
       if let Some(options) = group.options {
         out.push_str("Doc.ConditionalGroup(\n");
         for (at, option) in options.iter().enumerate() {
-          serialize_into(*option, out, indent + 1, None);
+          serialize_into(*option, group_names, out, indent + 1, None);
           if at < options.len() - 1 {
             out.push_str(",\n");
           }
@@ -1961,9 +2001,9 @@ fn serialize_into<'a>(doc: Doc<'a>, out: &mut String, indent: usize, parent: Opt
       out.push_str(if group.id.is_some() { "Doc.GroupWithId(\n" } else { "Doc.Group(\n" });
       if let Some(id) = group.id {
         pad(out, indent + 1);
-        out.push_str(&format!("\"{id}\",\n"));
+        out.push_str(&format!("\"{}\",\n", group_name(id)));
       }
-      serialize_into(group.contents.get(), out, indent + 1, Some(doc));
+      serialize_into(group.contents.get(), group_names, out, indent + 1, Some(doc));
       out.push('\n');
       pad(out, indent);
       out.push(')');
@@ -1983,7 +2023,7 @@ fn serialize_into<'a>(doc: Doc<'a>, out: &mut String, indent: usize, parent: Opt
         }
       }
       for (at, item) in items.iter().enumerate() {
-        serialize_into(item.get(), out, if skip { indent } else { indent + 1 }, None);
+        serialize_into(item.get(), group_names, out, if skip { indent } else { indent + 1 }, None);
         if at < items.len() - 1 {
           out.push_str(",\n");
         }
@@ -2001,7 +2041,7 @@ fn serialize_into<'a>(doc: Doc<'a>, out: &mut String, indent: usize, parent: Opt
       } else {
         "Doc.ForceFlat(\n"
       });
-      serialize_into(contents.get(), out, indent + 1, Some(doc));
+      serialize_into(contents.get(), group_names, out, indent + 1, Some(doc));
       out.push('\n');
       pad(out, indent);
       out.push(')');
@@ -2009,10 +2049,10 @@ fn serialize_into<'a>(doc: Doc<'a>, out: &mut String, indent: usize, parent: Opt
     Doc::IfBreak(if_break) if if_break.indent_if_break => {
       pad(out, indent);
       out.push_str("Doc.IndentIfBreak(\n");
-      serialize_into(if_break.flat_contents, out, indent + 1, Some(doc));
+      serialize_into(if_break.flat_contents, group_names, out, indent + 1, Some(doc));
       out.push_str(",\n");
       pad(out, indent + 1);
-      out.push_str(&format!("\"{}\"", if_break.id.unwrap_or_default()));
+      out.push_str(&format!("\"{}\"", if_break.id.map(group_name).unwrap_or_default()));
       out.push('\n');
       pad(out, indent);
       out.push(')');
@@ -2020,13 +2060,13 @@ fn serialize_into<'a>(doc: Doc<'a>, out: &mut String, indent: usize, parent: Opt
     Doc::IfBreak(if_break) => {
       pad(out, indent);
       out.push_str("Doc.IfBreak(\n");
-      serialize_into(if_break.break_contents, out, indent + 1, Some(doc));
+      serialize_into(if_break.break_contents, group_names, out, indent + 1, Some(doc));
       out.push_str(",\n");
-      serialize_into(if_break.flat_contents, out, indent + 1, Some(doc));
+      serialize_into(if_break.flat_contents, group_names, out, indent + 1, Some(doc));
       if let Some(id) = if_break.id {
         out.push_str(",\n");
         pad(out, indent + 1);
-        out.push_str(&format!("\"{id}\""));
+        out.push_str(&format!("\"{}\"", group_name(id)));
       }
       out.push('\n');
       pad(out, indent);

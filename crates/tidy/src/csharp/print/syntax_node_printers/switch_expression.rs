@@ -27,7 +27,7 @@ pub(crate) fn print<'a>(node: SwitchExpressionSyntax<'a>, c: &mut Context<'a>) -
 fn print_arm<'a>(arm: SwitchExpressionArmSyntax<'a>, c: &mut Context<'a>) -> Doc<'a> {
   let d = c.d;
   let arrow_has_comment = arm.equals_greater_than_token().leading_trivia().any_comment();
-  let group_id_2 = if arrow_has_comment { "" } else { c.next_group_id("") };
+  let group_id_2 = if arrow_has_comment { GroupId::NONE } else { c.next_group_id("") };
   let inner_contents = if arrow_has_comment {
     let arrow = token::print_with_suffix(arm.equals_greater_than_token(), Doc::Text(" "), c);
     let expression = node::print(arm.expression(), c);

@@ -178,13 +178,14 @@ impl<'a> Parser<'a> {
 
   /// Adds a token of the text to the tree, as `kind`.
   pub(super) fn add_token(&mut self, token: Lexed, kind: K) -> Elem {
-    Elem::token(self.tree.add_token(
+    Elem::token(self.tree.add_token_with_flags(
       kind,
       token.start,
       token.len,
       token.leading,
       token.trailing,
       token.end,
+      token.flags,
     ))
   }
 

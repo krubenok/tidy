@@ -567,6 +567,7 @@ impl Lexer<'_> {
       trailing: empty,
       end: empty,
       parts: 0,
+      flags: 0,
     };
     parts.push(part(
       match scan.kind {
@@ -595,6 +596,7 @@ impl Lexer<'_> {
         trailing: empty,
         end: empty,
         parts: 0,
+        flags: 0,
       };
       if let Some(colon) = hole.colon {
         parts.push(part(SyntaxKind::ColonToken, colon, colon + 1));
@@ -613,6 +615,7 @@ impl Lexer<'_> {
       trailing: empty,
       end: empty,
       parts: 0,
+      flags: 0,
     };
     if scan.close.0 > content {
       parts.push(part(SyntaxKind::InterpolatedStringTextToken, content, scan.close.0));
@@ -638,6 +641,7 @@ impl Lexer<'_> {
       trailing: 0,
       end: 0,
       parts: first as u32,
+      flags: 0,
     });
     Ok(SyntaxKind::InterpolatedStringToken)
   }
@@ -649,7 +653,7 @@ impl Lexer<'_> {
     let saved = self.enter(hole.open.1 as usize, expression_end);
     let leading = self.trivia.len() as u32;
     let result = (|| {
-      self.lex_trailing_trivia()?;
+      let has_comment = self.lex_trailing_trivia()?;
       out.push(Lexed {
         kind: SyntaxKind::OpenBraceToken,
         contextual: SyntaxKind::OpenBraceToken,
@@ -659,6 +663,7 @@ impl Lexer<'_> {
         trailing: leading,
         end: self.trivia.len() as u32,
         parts: 0,
+        flags: if has_comment { crate::csharp::syntax::token_flags::TRAILING_COMMENT } else { 0 },
       });
       while self.lex_token(out)? != SyntaxKind::EndOfFileToken {}
       // The end of the expression, which the parser doesn't add to the tree.

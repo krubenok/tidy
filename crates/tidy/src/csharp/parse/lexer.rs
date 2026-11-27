@@ -8,7 +8,7 @@
 use super::Fail;
 use super::unicode;
 use crate::csharp::syntax::TriviaData;
-use crate::csharp::syntax::{NONE, SyntaxKind};
+use crate::csharp::syntax::{NONE, SyntaxKind, token_flags};
 
 /// A token as the lexer reads it: its leading trivia are `trivia[leading..trailing]`, its trailing trivia
 /// `trivia[trailing..end]`.
@@ -24,6 +24,8 @@ pub(super) struct Lexed {
   pub(super) end: u32,
   /// Where the parts of an interpolated string start, in the lexer's tokens.
   pub(super) parts: u32,
+  /// Precomputed `token_flags::LEADING_NON_WS` and `token_flags::TRAILING_COMMENT`.
+  pub(super) flags: u8,
 }
 
 pub(super) type LResult<T> = Result<T, Fail>;
@@ -275,17 +277,18 @@ impl<'t> Lexer<'t> {
 
   // ───────────────────────────── trivia ─────────────────────────────
 
-  /// Roslyn's `LexSyntaxTrivia`.
-  fn lex_trivia(&mut self, following: bool, trailing: bool) -> LResult<()> {
+  /// Roslyn's `LexSyntaxTrivia`. Returns whether any non-whitespace/non-EOL trivia was added.
+  fn lex_trivia(&mut self, following: bool, trailing: bool) -> LResult<bool> {
     let mut only_whitespace_on_line = !trailing;
+    let mut has_non_ws = false;
     loop {
       let start = self.pos;
       if start >= self.limit {
-        return Ok(());
+        return Ok(has_non_ws);
       }
       let mut byte = self.bytes[start];
       if !MAY_START_TRIVIA[byte as usize] {
-        return Ok(());
+        return Ok(has_non_ws);
       }
       if !self.ascii && byte >= 0x80 {
         if self.whitespace_at(start) > 0 {
@@ -303,39 +306,43 @@ impl<'t> Lexer<'t> {
           b'/' => {
             if self.peek(2) == b'/' && self.peek(3) != b'/' {
               if trailing {
-                return Ok(());
+                return Ok(has_non_ws);
               }
               self.lex_single_line_doc_comment();
               self.add_trivia(SyntaxKind::SingleLineDocumentationCommentTrivia, start, NONE);
+              has_non_ws = true;
             } else {
               self.skip_to_end_of_line();
               self.add_trivia(SyntaxKind::SingleLineCommentTrivia, start, NONE);
               only_whitespace_on_line = false;
+              has_non_ws = true;
             }
           }
           b'*' => {
             if self.peek(2) == b'*' && self.peek(3) != b'*' && self.peek(3) != b'/' {
               if trailing {
-                return Ok(());
+                return Ok(has_non_ws);
               }
               self.pos += 3;
               self.skip_block_comment(start, b'/')?;
               self.add_trivia(SyntaxKind::MultiLineDocumentationCommentTrivia, start, NONE);
+              has_non_ws = true;
             } else {
               self.pos += 2;
               self.skip_block_comment(start, b'/')?;
               self.add_trivia(SyntaxKind::MultiLineCommentTrivia, start, NONE);
               only_whitespace_on_line = false;
+              has_non_ws = true;
             }
           }
-          _ => return Ok(()),
+          _ => return Ok(has_non_ws),
         },
         b'@' if self.peek(1) == b'*' => return self.fail(start, "Unexpected character '@'"),
         b'\r' | b'\n' => {
           self.pos += self.newline_at(start);
           self.add_trivia(SyntaxKind::EndOfLineTrivia, start, NONE);
           if trailing {
-            return Ok(());
+            return Ok(has_non_ws);
           }
           only_whitespace_on_line = true;
         }
@@ -348,11 +355,12 @@ impl<'t> Lexer<'t> {
           }
           self.lex_directive_and_excluded(following)?;
           only_whitespace_on_line = true;
+          has_non_ws = true;
         }
         b'|' | b'=' | b'<' if !trailing && self.is_conflict_marker() => {
           return self.fail(start, "Merge conflict marker encountered");
         }
-        _ => return Ok(()),
+        _ => return Ok(has_non_ws),
       }
     }
   }
@@ -462,6 +470,7 @@ impl<'t> Lexer<'t> {
     let leading = self.trivia.len() as u32;
     let following = self.pos > 0;
     let bytes = &self.bytes[..self.limit];
+    let mut flags = 0u8;
     if self.pos < bytes.len() {
       let b = bytes[self.pos];
       if b == b' ' || b == b'\t' {
@@ -473,11 +482,11 @@ impl<'t> Lexer<'t> {
           let start = self.pos;
           self.pos = at;
           self.add_trivia(SyntaxKind::WhitespaceTrivia, start, NONE);
-        } else {
-          self.lex_trivia(following, false)?;
+        } else if self.lex_trivia(following, false)? {
+          flags |= token_flags::LEADING_NON_WS;
         }
-      } else if MAY_START_TRIVIA[b as usize] {
-        self.lex_trivia(following, false)?;
+      } else if MAY_START_TRIVIA[b as usize] && self.lex_trivia(following, false)? {
+        flags |= token_flags::LEADING_NON_WS;
       }
     }
     let trailing = self.trivia.len() as u32;
@@ -518,11 +527,11 @@ impl<'t> Lexer<'t> {
           self.add_trivia(SyntaxKind::WhitespaceTrivia, ws_start, NONE);
           self.pos = p + if p + 1 < bytes.len() && bytes[p + 1] == b'\n' { 2 } else { 1 };
           self.add_trivia(SyntaxKind::EndOfLineTrivia, p, NONE);
-        } else {
-          self.lex_trivia(true, true)?;
+        } else if self.lex_trivia(true, true)? {
+          flags |= token_flags::TRAILING_COMMENT;
         }
-      } else if MAY_START_TRIVIA[b as usize] {
-        self.lex_trivia(true, true)?;
+      } else if MAY_START_TRIVIA[b as usize] && self.lex_trivia(true, true)? {
+        flags |= token_flags::TRAILING_COMMENT;
       }
     }
     let end = self.trivia.len() as u32;
@@ -534,16 +543,19 @@ impl<'t> Lexer<'t> {
       part.leading = leading;
       part.trailing = trailing;
       part.end = trailing;
+      part.flags |= flags & token_flags::LEADING_NON_WS;
       let part = &mut self.parts[last];
       part.leading = trailing_start;
       part.trailing = trailing_start;
       part.end = end;
+      part.flags |= flags & token_flags::TRAILING_COMMENT;
       let token = &mut out[at];
       token.start = start as u32;
       token.len = len;
       token.leading = leading;
       token.trailing = trailing_start;
       token.end = end;
+      token.flags = flags;
     } else {
       out.push(Lexed {
         kind,
@@ -554,6 +566,7 @@ impl<'t> Lexer<'t> {
         trailing,
         end,
         parts: 0,
+        flags,
       });
     }
     Ok(kind)
@@ -796,7 +809,7 @@ impl<'t> Lexer<'t> {
   }
 
   /// Roslyn's `LexSyntaxTrailingTrivia`.
-  pub(super) fn lex_trailing_trivia(&mut self) -> LResult<()> {
+  pub(super) fn lex_trailing_trivia(&mut self) -> LResult<bool> {
     self.lex_trivia(true, true)
   }
 

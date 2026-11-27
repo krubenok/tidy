@@ -3,16 +3,35 @@
 use super::prelude::*;
 use super::syntax_node_extensions::{first_comment, index_of_next_end_of_line};
 use crate::csharp::doc::CommentType;
+use crate::csharp::syntax::token_flags;
 
 pub(crate) fn print_without_leading_trivia<'a>(token: Token<'a>, c: &mut Context<'a>) -> Doc<'a> {
+  if token.is_none() {
+    return Doc::Null;
+  }
+  if (token.flags() & !token_flags::LEADING_NON_WS) == 0 {
+    return Doc::Text(token.text());
+  }
   print_syntax_token(token, None, c, None, true, false)
 }
 
 pub(crate) fn print_without_trailing_trivia<'a>(token: Token<'a>, c: &mut Context<'a>) -> Doc<'a> {
+  if token.is_none() {
+    return Doc::Null;
+  }
+  if !c.state.next_trivia_needs_line && (token.flags() & !token_flags::TRAILING_COMMENT) == 0 {
+    return Doc::Text(token.text());
+  }
   print_syntax_token(token, None, c, None, false, true)
 }
 
 pub(crate) fn print<'a>(token: Token<'a>, c: &mut Context<'a>) -> Doc<'a> {
+  if token.is_none() {
+    return Doc::Null;
+  }
+  if !c.state.next_trivia_needs_line && token.flags() == 0 {
+    return Doc::Text(token.text());
+  }
   print_syntax_token(token, None, c, None, false, false)
 }
 
@@ -21,6 +40,12 @@ pub(crate) fn print_with_suffix<'a>(
   suffix: Doc<'a>,
   c: &mut Context<'a>,
 ) -> Doc<'a> {
+  if token.is_none() {
+    return Doc::Null;
+  }
+  if !c.state.next_trivia_needs_line && token.flags() == 0 {
+    return c.d.concat([Doc::Text(token.text()), suffix]);
+  }
   print_syntax_token(token, None, c, Some(suffix), false, false)
 }
 
@@ -30,6 +55,12 @@ pub(crate) fn print_with_suffix_without_leading_trivia<'a>(
   suffix: Doc<'a>,
   c: &mut Context<'a>,
 ) -> Doc<'a> {
+  if token.is_none() {
+    return Doc::Null;
+  }
+  if (token.flags() & !token_flags::LEADING_NON_WS) == 0 {
+    return c.d.concat([Doc::Text(token.text()), suffix]);
+  }
   print_syntax_token(token, None, c, Some(suffix), true, false)
 }
 
@@ -264,6 +295,9 @@ fn has_multi_line_text(token: Token<'_>, kind: SyntaxKind) -> bool {
 }
 
 pub(crate) fn print_leading_trivia<'a>(token: Token<'a>, c: &mut Context<'a>) -> Doc<'a> {
+  if token.is_none() || (!c.state.next_trivia_needs_line && !token.has_leading_non_ws()) {
+    return Doc::Null;
+  }
   print_leading_trivia_with(token, token.leading_trivia(), c)
 }
 
@@ -491,10 +525,10 @@ fn is_region(kind: SyntaxKind) -> bool {
 }
 
 pub(crate) fn print_trailing_trivia<'a>(token: Token<'a>, c: &Context<'a>) -> Doc<'a> {
-  let trailing_trivia = token.trailing_trivia();
-  if !has_trailing_comment(trailing_trivia) {
+  if !token.has_trailing_comment() {
     return Doc::Null;
   }
+  let trailing_trivia = token.trailing_trivia();
   let d = c.d;
   let mut docs = d.vec(2);
   for trivia in trailing_trivia.iter() {

@@ -5,7 +5,7 @@
 
 use super::lexer::{LResult, Lexer};
 use crate::csharp::syntax::{Elem, NONE, SyntaxKind, Tree};
-use crate::csharp::syntax::{TokenData, TriviaData, flags};
+use crate::csharp::syntax::{TriviaData, flags};
 
 /// A directive on the stack: Roslyn's `Directive`.
 #[derive(Clone, Copy, Debug)]
@@ -1173,6 +1173,5 @@ fn push_token(
   trailing: u32,
   end: u32,
 ) -> u32 {
-  tree.tokens.push(TokenData { kind, parent: NONE, start, len, leading, trailing, end });
-  tree.tokens.len() as u32 - 1
+  tree.add_token(kind, start, len, leading, trailing, end)
 }

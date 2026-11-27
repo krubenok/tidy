@@ -428,6 +428,8 @@ impl Parser<'_> {
       trailing: second.trailing,
       end: second.end,
       parts: 0,
+      flags: (first.flags & crate::csharp::syntax::token_flags::LEADING_NON_WS)
+        | (second.flags & crate::csharp::syntax::token_flags::TRAILING_COMMENT),
     };
     let elem = self.add_token(token, K::DotDotToken);
     let third = *self.cur();
@@ -2344,6 +2346,7 @@ impl Parser<'_> {
       next.leading = end.leading;
       next.trailing = end.trailing;
       next.end = end.trailing;
+      next.flags = end.flags & crate::csharp::syntax::token_flags::LEADING_NON_WS;
       let colon = self.add_token(next, K::ColonToken);
       self.pos += 1;
       let text = self.tokens[self.pos];
@@ -2355,6 +2358,7 @@ impl Parser<'_> {
       next.leading = end.leading;
       next.trailing = end.trailing;
       next.end = end.trailing;
+      next.flags = end.flags & crate::csharp::syntax::token_flags::LEADING_NON_WS;
       Elem::ABSENT
     };
     let close = self.add_token(next, K::CloseBraceToken);

@@ -535,6 +535,8 @@ impl Parser<'_> {
       trailing: last.trailing,
       end: last.end,
       parts: 0,
+      flags: (first.flags & crate::csharp::syntax::token_flags::LEADING_NON_WS)
+        | (last.flags & crate::csharp::syntax::token_flags::TRAILING_COMMENT),
     };
     self.add_token(token, kind)
   }

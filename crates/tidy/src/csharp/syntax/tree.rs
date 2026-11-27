@@ -52,6 +52,16 @@ pub mod flags {
   pub const CONDITION_VALUE: u8 = 4;
 }
 
+/// Precomputed trivia and text flags on [`TokenData`] for fast-path token printing.
+pub(crate) mod token_flags {
+  /// At least one leading trivia is not whitespace or end-of-line.
+  pub const LEADING_NON_WS: u8 = 1;
+  /// At least one trailing trivia is a single- or multi-line comment.
+  pub const TRAILING_COMMENT: u8 = 2;
+  /// Token kind may require special multi-line text printing (or is `None`).
+  pub const SPECIAL_TEXT: u8 = 4;
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct NodeData {
   pub kind: SyntaxKind,
@@ -68,6 +78,7 @@ pub(crate) struct NodeData {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TokenData {
   pub kind: SyntaxKind,
+  pub flags: u8,
   /// The node that has it, or `NONE` while it has none.
   pub parent: u32,
   /// Where its text is in [`Tree::text`], without its trivia.
@@ -155,7 +166,55 @@ impl Tree {
     trailing: u32,
     end: u32,
   ) -> u32 {
-    self.tokens.push(TokenData { kind, parent: NONE, start, len, leading, trailing, end });
+    let mut flags = 0u8;
+    if leading != trailing {
+      for t in &self.trivia[leading as usize..trailing as usize] {
+        if !matches!(t.kind, SyntaxKind::WhitespaceTrivia | SyntaxKind::EndOfLineTrivia) {
+          flags |= token_flags::LEADING_NON_WS;
+          break;
+        }
+      }
+    }
+    if trailing != end {
+      for t in &self.trivia[trailing as usize..end as usize] {
+        if matches!(
+          t.kind,
+          SyntaxKind::SingleLineCommentTrivia | SyntaxKind::MultiLineCommentTrivia
+        ) {
+          flags |= token_flags::TRAILING_COMMENT;
+          break;
+        }
+      }
+    }
+    self.add_token_with_flags(kind, start, len, leading, trailing, end, flags)
+  }
+
+  /// Adds a token with precomputed trivia flags (`LEADING_NON_WS` / `TRAILING_COMMENT`).
+  #[inline]
+  #[allow(clippy::too_many_arguments)]
+  pub(crate) fn add_token_with_flags(
+    &mut self,
+    kind: SyntaxKind,
+    start: u32,
+    len: u32,
+    leading: u32,
+    trailing: u32,
+    end: u32,
+    mut flags: u8,
+  ) -> u32 {
+    if matches!(
+      kind,
+      SyntaxKind::None
+        | SyntaxKind::InterpolatedStringTextToken
+        | SyntaxKind::MultiLineRawStringLiteralToken
+        | SyntaxKind::InterpolatedMultiLineRawStringStartToken
+        | SyntaxKind::InterpolatedRawStringEndToken
+    ) || (kind == SyntaxKind::StringLiteralToken
+      && (self.text.is_empty() || self.text.as_bytes().get(start as usize) == Some(&b'@')))
+    {
+      flags |= token_flags::SPECIAL_TEXT;
+    }
+    self.tokens.push(TokenData { kind, flags, parent: NONE, start, len, leading, trailing, end });
     self.tokens.len() as u32 - 1
   }
 
@@ -590,6 +649,24 @@ impl<'t> Token<'t> {
 
   pub fn is_none(self) -> bool {
     self.id == NONE
+  }
+
+  /// Precomputed [`token_flags`] for this token, or `SPECIAL_TEXT` if absent.
+  #[inline]
+  pub(crate) fn flags(self) -> u8 {
+    if self.is_none() { token_flags::SPECIAL_TEXT } else { self.data().flags }
+  }
+
+  /// Whether all leading trivia are whitespace or end-of-line (or empty).
+  #[inline]
+  pub(crate) fn has_leading_non_ws(self) -> bool {
+    !self.is_none() && (self.data().flags & token_flags::LEADING_NON_WS) != 0
+  }
+
+  /// Whether any trailing trivia is a single- or multi-line comment.
+  #[inline]
+  pub(crate) fn has_trailing_comment(self) -> bool {
+    !self.is_none() && (self.data().flags & token_flags::TRAILING_COMMENT) != 0
   }
 
   /// Its kind, `None` if there's no token.

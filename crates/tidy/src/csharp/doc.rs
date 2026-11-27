@@ -568,10 +568,15 @@ impl Stream {
   }
 
   /// Ends the frame that `begin` started.
+  #[inline(always)]
   fn end(&mut self, begun: bool) -> Option<Frame> {
     if !begun {
       return None;
     }
+    self.end_frame()
+  }
+
+  fn end_frame(&mut self) -> Option<Frame> {
     let depth = self.frames.len() as u32;
     let frame = self.frames.pop().unwrap();
     if !self.scans.is_empty() {
@@ -775,6 +780,7 @@ impl Stream {
   }
 
   /// Writes a leaf doc, or calls a piece.
+  #[inline]
   pub(crate) fn emit(&mut self, doc: Doc<'_>) {
     match doc {
       Doc::Null => self.null(),
@@ -845,26 +851,38 @@ impl Stream {
   }
 
   /// Opens a container: what `close_container` takes.
-  #[inline]
+  #[inline(always)]
   fn open_container(&mut self, op: Op, into: bool) -> (u32, bool) {
-    if self.tracked && !self.scans.is_empty() {
+    if self.tracked {
+      return self.open_tracked_container(op, into);
+    }
+    (self.push(op), false)
+  }
+
+  fn open_tracked_container(&mut self, op: Op, into: bool) -> (u32, bool) {
+    if !self.scans.is_empty() {
       self.scan_open(into);
     }
     let at = self.push(op);
     (at, self.begin(Kind::Contents))
   }
 
-  #[inline]
+  #[inline(always)]
   fn close_container(&mut self, (at, begun): (u32, bool)) {
-    let frame = self.end(begun);
-    self.close(at);
     if self.tracked || begun {
-      self.after(frame.map(|_| Frame { kind: Kind::Contents, ..frame.unwrap() }), at);
+      return self.close_tracked_container(at, begun);
     }
+    self.close(at);
+  }
+
+  fn close_tracked_container(&mut self, at: u32, begun: bool) {
+    self.end(begun);
+    self.close(at);
+    self.after(None, at);
   }
 
   /// Ends the container at `at`.
-  #[inline]
+  #[inline(always)]
   fn close(&mut self, at: u32) {
     let len = self.ops.len() as u32 - at;
     self.ops[at as usize].set_len(len);

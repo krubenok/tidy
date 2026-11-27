@@ -2,11 +2,6 @@
 
 use super::prelude::*;
 
-/// `HasParent`: whether an ancestor of `node` is of the type that `is` tells.
-pub(crate) fn has_parent(node: Node<'_>, is: fn(SyntaxKind) -> bool) -> bool {
-  node.ancestors().any(|it| is(it.kind()))
-}
-
 /// `AnyCommentOrDirective`.
 pub(crate) fn any_comment_or_directive(trivia: TriviaList<'_>) -> bool {
   trivia.iter().any(|it| it.is_comment() || it.is_directive())

@@ -90,8 +90,8 @@ Where a hot path departs from CSharpier's code, it prints the same, and says why
   256), and `DocPrinter` and `DocFitter` walk the compiled ops (above). Adjacent texts are coalesced into a single
   contiguous buffer (`Compiled::text_buf`) so each run prints with one `push_str`, keeping a leading standalone `" "`
   isolated to preserve `skip_next_new_line` semantics. A text op holds the run's range and width in place; only
-  runs ending in a space or tab need to be checked for trailing whitespace when measuring. A group with no lines, `IfBreak`s, ids or comments in it
-  prints the same in any mode, so it is printed in place, without measuring it.
+  runs ending in a space or tab need to be checked for trailing whitespace when measuring. A group with no lines,
+  `IfBreak`s, ids or comments in it prints the same in any mode, so it is printed in place, without measuring it.
 - A fixed-size concat stores its header and child docs together in one arena allocation. It still has the same
   mutable children as a concat built from a list.
 - Group ids are dense `u32` integers (`GroupId`) instead of formatted strings; CSharpier's `"Prefix #N"` / `"Group_N"`
@@ -101,7 +101,9 @@ Where a hot path departs from CSharpier's code, it prints the same, and says why
   `token::print`, `print_with_suffix`, and trivia printers take an O(1) fast path when a token has only whitespace
   and line breaks around it.
 - `invocation_expression::print_member_chain` fast-paths non-chained `a.b` and simple `foo(x)` calls without
-  allocating intermediate chain vectors.
+  allocating intermediate chain vectors. The enclosing interpolated string sets a flag while printing its contents,
+  so a chain needn't walk its ancestors to find it.
+- Usings compare UTF-8 bytes with a table of ASCII collation weights. Above ASCII their order is code point order.
 - `Tree::has_directives` records during lexing whether any directive trivia was seen, so preprocessor symbol
   collection and `Node::contains_directives` skip full trivia scans on directive-free files.
 - Nodes are checked for `csharpier-ignore` comments only if the text has one.

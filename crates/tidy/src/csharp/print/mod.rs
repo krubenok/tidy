@@ -108,6 +108,7 @@ pub(crate) struct State<'a> {
   /// Set where CSharpier throws `InTooDeepException`.
   pub too_deep: bool,
   pub next_trivia_needs_line: bool,
+  pub in_interpolated_string: bool,
   /// `TrailingComma`: a trailing comment, and the comma to print before it.
   pub trailing_comma: Option<(Trivia<'a>, Doc<'a>)>,
 }

@@ -8,6 +8,16 @@ pub(crate) fn print<'a>(
   node: InterpolatedStringExpressionSyntax<'a>,
   c: &mut Context<'a>,
 ) -> Doc<'a> {
+  let previous = std::mem::replace(&mut c.state.in_interpolated_string, true);
+  let doc = print_contents(node, c);
+  c.state.in_interpolated_string = previous;
+  doc
+}
+
+fn print_contents<'a>(
+  node: InterpolatedStringExpressionSyntax<'a>,
+  c: &mut Context<'a>,
+) -> Doc<'a> {
   let d = c.d;
   // Interpolations with lines aren't forced flat: how to indent them is a hard problem, and they are rare.
   if has_multi_line_interpolation(node) {

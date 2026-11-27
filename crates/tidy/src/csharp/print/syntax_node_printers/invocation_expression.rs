@@ -2,7 +2,7 @@
 
 use super::super::prelude::*;
 
-use super::super::syntax_node_extensions::{has_parent, utf16_len};
+use super::super::syntax_node_extensions::utf16_len;
 use std::ops::Range;
 
 #[derive(Clone, Copy)]
@@ -51,7 +51,7 @@ pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) -> Doc
       let lhs = node::print(expr, c);
       let args = argument_list::print(invocation.argument_list(), c);
       let doc = d.concat([lhs, args]);
-      return if has_parent(node, |kind| kind == SyntaxKind::InterpolatedStringExpression) {
+      return if c.state.in_interpolated_string {
         d.group(doc)
       } else {
         d.concat([doc, Doc::Null, Doc::Null])
@@ -86,7 +86,7 @@ pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) -> Doc
       let last = group(groups.len() - 1);
       last.len() == 1 && nodes::is_postfix_unary_expression(last[0].node.kind())
     }))
-    || has_parent(node, |kind| kind == SyntaxKind::InterpolatedStringExpression)
+    || c.state.in_interpolated_string
     // A multiline string in a chain: conditional groups don't propagate breaks.
     || group(0).iter().any(|it| {
       let kind = it.node.kind();

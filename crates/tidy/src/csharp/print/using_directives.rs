@@ -246,21 +246,28 @@ fn compare(x: Option<UsingDirectiveSyntax<'_>>, y: Option<UsingDirectiveSyntax<'
 /// `string.Compare(a, b, StringComparison.InvariantCultureIgnoreCase)`: ICU's root collation, ignoring case, for
 /// the characters of names. Punctuation sorts before digits, and digits before letters.
 pub(crate) fn compare_ignore_case(a: &str, b: &str) -> Ordering {
-  a.chars().map(primary_weight).cmp(b.chars().map(primary_weight))
+  let weight = |b: u8| WEIGHTS[b as usize];
+  a.bytes().map(weight).cmp(b.bytes().map(weight))
 }
 
-/// The primary weight of a character in CLDR's root collation: the order of ASCII, then of the code point.
-fn primary_weight(char: char) -> u32 {
+/// Above ASCII, UTF-8 bytes already sort in code point order.
+static WEIGHTS: [u16; 256] = {
   const ORDER: &[u8] =
     b"\t\n\x0B\x0C\r _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0123456789abcdefghijklmnopqrstuvwxyz";
-  let lower = char.to_ascii_lowercase();
-  if lower.is_ascii()
-    && let Some(at) = ORDER.iter().position(|it| *it == lower as u8)
-  {
-    return at as u32;
+  let mut weights = [0; 256];
+  let mut i = 0;
+  while i < weights.len() {
+    weights[i] = (ORDER.len() + i) as u16;
+    i += 1;
   }
-  ORDER.len() as u32 + char as u32
-}
+  i = 0;
+  while i < ORDER.len() {
+    weights[ORDER[i] as usize] = i as u16;
+    weights[ORDER[i].to_ascii_uppercase() as usize] = i as u16;
+    i += 1;
+  }
+  weights
+};
 
 #[cfg(test)]
 mod tests {
@@ -276,5 +283,7 @@ mod tests {
     assert_eq!(compare_ignore_case("System", "System.Linq"), Ordering::Less);
     assert_eq!(compare_ignore_case("System.Zeta", "SystemA"), Ordering::Less);
     assert_eq!(compare_ignore_case("Foo =", "Foo1 ="), Ordering::Less);
+    assert_eq!(compare_ignore_case("Z\u{7f}", "z\u{80}"), Ordering::Less);
+    assert_eq!(compare_ignore_case("A\u{ffff}", "a\u{10000}"), Ordering::Less);
   }
 }

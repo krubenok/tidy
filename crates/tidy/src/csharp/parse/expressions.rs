@@ -753,6 +753,9 @@ impl Parser<'_> {
 
   /// Roslyn's `ScanDesignation`.
   pub(super) fn scan_designation(&mut self, permit_tuple: bool) -> bool {
+    if self.out_of_stack() {
+      return false;
+    }
     match self.kind() {
       K::IdentifierToken => {
         let result = self.is_true_identifier();
@@ -853,6 +856,9 @@ impl Parser<'_> {
 
   /// Roslyn's `ScanDesignator`.
   fn scan_designator(&mut self) -> bool {
+    if self.out_of_stack() {
+      return false;
+    }
     match self.kind() {
       K::IdentifierToken => {
         if !self.is_true_identifier() {
@@ -1432,6 +1438,22 @@ impl Parser<'_> {
     if self.peek_kind(1) == K::EqualsGreaterThanToken {
       return true;
     }
+    // A plain identifier is a lambda's only if a type, and then `(`, can follow it.
+    if self.kind() == K::IdentifierToken
+      && !matches!(self.ckind(), K::AsyncKeyword | K::PartialKeyword)
+      && !matches!(
+        self.peek_kind(1),
+        K::DotToken
+          | K::ColonColonToken
+          | K::LessThanToken
+          | K::QuestionToken
+          | K::AsteriskToken
+          | K::OpenBracketToken
+          | K::OpenParenToken
+      )
+    {
+      return false;
+    }
     self.lookahead(|p| {
       if p.kind() == K::OpenBracketToken {
         let Ok(attributes) = p.parse_attribute_declarations(true) else { return false };
@@ -1443,7 +1465,9 @@ impl Parser<'_> {
           }
         }
       }
-      if p.is_unambiguous_anonymous_function_modifier_list_followed_by_open_paren() {
+      if (p.kind() == K::StaticKeyword || matches!(p.ckind(), K::AsyncKeyword | K::PartialKeyword))
+        && p.is_unambiguous_anonymous_function_modifier_list_followed_by_open_paren()
+      {
         return true;
       }
       let mut seen_static = false;

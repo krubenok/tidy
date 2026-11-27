@@ -1,7 +1,6 @@
 //! The parts of members: Roslyn's constructors, methods, operators, properties, accessors, parameters, events,
 //! fields and their declarators, delegates, enums, type parameters and member names.
 
-use super::decls::{Modifier, modifier_kind};
 use super::expressions::Precedence;
 use super::lexer::Lexed;
 use super::parser::{K, PResult, Parser, term};
@@ -1601,9 +1600,4 @@ pub(super) fn is_query_contextual_keyword(kind: K) -> bool {
       | K::AscendingKeyword
       | K::DescendingKeyword
   )
-}
-
-#[allow(dead_code)]
-fn unused(_: Modifier) {
-  let _ = modifier_kind;
 }

@@ -258,19 +258,19 @@ impl Parser<'_> {
     loop {
       let before = self.pos;
       let kind = self.kind();
-      if kind == K::OpenBracketToken && self.is_possible_global_attribute_declaration() {
-        if let Some(attribute) =
+      if kind == K::OpenBracketToken
+        && self.is_possible_global_attribute_declaration()
+        && let Some(attribute) =
           self.try_parse_attribute_declaration(parent == K::CompilationUnit)?
-        {
-          if !global || seen > Parts::GlobalAttributes {
-            self.error(
-              "Assembly and module attributes must precede all other elements defined in a file",
-            )?;
-          }
-          body.attributes.push(attribute);
-          seen = seen.max(Parts::GlobalAttributes);
-          continue;
+      {
+        if !global || seen > Parts::GlobalAttributes {
+          self.error(
+            "Assembly and module attributes must precede all other elements defined in a file",
+          )?;
         }
+        body.attributes.push(attribute);
+        seen = seen.max(Parts::GlobalAttributes);
+        continue;
       }
       match kind {
         K::NamespaceKeyword => {
@@ -649,36 +649,36 @@ impl Parser<'_> {
     let mark = self.mark();
     let mut require_one = require_one;
     'again: loop {
-      if require_one || self.kind() != close {
-        if require_one || self.kind() == K::CommaToken || is_possible(self) {
-          let element = parse(self)?;
-          self.push(element);
-          require_one = false;
-          loop {
-            if self.kind() == close {
-              break 'again;
-            }
-            if self.kind() == K::CommaToken || is_possible(self) {
-              let before = self.pos;
-              let comma = self.expect(K::CommaToken)?;
-              self.push(comma);
-              if allow_trailing {
-                if self.kind() == close {
-                  break 'again;
-                }
-                if !is_possible(self) {
-                  continue 'again;
-                }
-              }
-              let element = parse(self)?;
-              self.push(element);
-              if self.pos == before {
-                break 'again;
-              }
-              continue;
-            }
+      if require_one
+        || (self.kind() != close && (self.kind() == K::CommaToken || is_possible(self)))
+      {
+        let element = parse(self)?;
+        self.push(element);
+        require_one = false;
+        loop {
+          if self.kind() == close {
             break 'again;
           }
+          if self.kind() == K::CommaToken || is_possible(self) {
+            let before = self.pos;
+            let comma = self.expect(K::CommaToken)?;
+            self.push(comma);
+            if allow_trailing {
+              if self.kind() == close {
+                break 'again;
+              }
+              if !is_possible(self) {
+                continue 'again;
+              }
+            }
+            let element = parse(self)?;
+            self.push(element);
+            if self.pos == before {
+              break 'again;
+            }
+            continue;
+          }
+          break 'again;
         }
       }
       break;

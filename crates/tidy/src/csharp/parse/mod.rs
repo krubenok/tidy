@@ -31,31 +31,73 @@ pub(crate) struct Fail {
   pub(crate) message: &'static str,
 }
 
+/// The message of a parse that nests too deeply, which is [`Error::TooDeep`].
+pub(crate) const TOO_DEEP: &str = "the text nests too deeply";
+
 impl From<Fail> for Error {
   fn from(fail: Fail) -> Self {
+    if fail.message == TOO_DEEP {
+      return Error::TooDeep;
+    }
     Error::Syntax { message: fail.message.to_owned(), at: fail.at as usize }
   }
+}
+
+/// The buffers of the lexer and the parser, which a thread keeps between parses so they don't allocate each time.
+#[derive(Default)]
+struct Buffers {
+  tokens: Vec<lexer::Lexed>,
+  structures: Tree,
+  placed: Vec<(u32, u32)>,
+  scratch: Vec<Elem>,
+}
+
+thread_local! {
+  static BUFFERS: std::cell::RefCell<Buffers> = std::cell::RefCell::new(Buffers::default());
 }
 
 /// Parses `text`, without a byte order mark, into `tree`, with the preprocessor symbols `symbols` defined. Fails
 /// where Roslyn reports an error, but for `#error` directives.
 pub(crate) fn parse(text: &str, symbols: &[&str], tree: &mut Tree) -> Result<(), Error> {
+  let mut buffers = BUFFERS.with(|it| std::mem::take(&mut *it.borrow_mut()));
+  let result = parse_with(text, symbols, tree, &mut buffers);
+  buffers.tokens.clear();
+  buffers.structures.clear();
+  buffers.placed.clear();
+  buffers.scratch.clear();
+  BUFFERS.with(|it| *it.borrow_mut() = buffers);
+  result
+}
+
+fn parse_with(
+  text: &str,
+  symbols: &[&str],
+  tree: &mut Tree,
+  buffers: &mut Buffers,
+) -> Result<(), Error> {
   tree.clear();
   tree.text.push_str(text);
   let mut lexer = lexer::Lexer::new(text, symbols, &mut tree.trivia);
-  lexer.run()?;
-  let tokens = std::mem::take(&mut lexer.tokens);
-  let structures = std::mem::take(&mut lexer.dirs.tree);
-  let placed = std::mem::take(&mut lexer.dirs.placed);
+  lexer.tokens = std::mem::take(&mut buffers.tokens);
+  lexer.dirs.tree = std::mem::take(&mut buffers.structures);
+  lexer.dirs.tree.clear();
+  lexer.dirs.placed = std::mem::take(&mut buffers.placed);
+  let lexed = lexer.run();
+  buffers.tokens = std::mem::take(&mut lexer.tokens);
+  buffers.structures = std::mem::take(&mut lexer.dirs.tree);
+  buffers.placed = std::mem::take(&mut lexer.dirs.placed);
   drop(lexer);
-  let mut parser = parser::Parser::new(&tokens, tree);
+  lexed?;
+  let mut parser = parser::Parser::new(&buffers.tokens, tree, std::mem::take(&mut buffers.scratch));
   let root = parser.parse_compilation_unit();
-  if let Some(fatal) = parser.fatal {
+  let fatal = parser.fatal;
+  buffers.scratch = std::mem::take(&mut parser.scratch);
+  if let Some(fatal) = fatal {
     return Err(fatal.into());
   }
   let root = root?;
   tree.root = root.as_node().unwrap_or(NONE);
-  place_structures(tree, &structures, &placed);
+  place_structures(tree, &buffers.structures, &buffers.placed);
   Ok(())
 }
 
@@ -112,6 +154,105 @@ mod tests {
   use super::*;
   use crate::csharp::syntax::SyntaxKind;
   use crate::csharp::syntax::TriviaData;
+
+  /// The tree of `text`, in the text form of `syntax::dump`.
+  fn dump(text: &str, symbols: &[&str]) -> String {
+    let mut tree = Tree::default();
+    parse(text, symbols, &mut tree).unwrap_or_else(|error| panic!("{text}: {error:?}"));
+    tree.dump()
+  }
+
+  /// The tree of a statement in a method, in the text form.
+  fn statement(text: &str) -> String {
+    dump(&format!("class C {{ void M() {{ {text} }} }}"), &[])
+  }
+
+  fn has_node(dump: &str, kind: &str) -> bool {
+    dump
+      .lines()
+      .any(|line| line.strip_prefix("N ").is_some_and(|it| it.split(' ').next() == Some(kind)))
+  }
+
+  #[test]
+  fn decides_ambiguities_as_roslyn() {
+    assert!(has_node(&statement("F(G<A, B>(7));"), "GenericName"));
+    assert!(!has_node(&statement("F(a < b, c > d);"), "GenericName"));
+    let cast = statement("x = (A)b;");
+    assert!(has_node(&cast, "CastExpression"));
+    let subtraction = statement("x = (A)-b;");
+    assert!(
+      !has_node(&subtraction, "CastExpression") && has_node(&subtraction, "SubtractExpression")
+    );
+    let is = statement("x = o is A.B;");
+    assert!(has_node(&is, "IsExpression") && has_node(&is, "QualifiedName"));
+    assert!(has_node(&statement("x = a ? b?[c] : d;"), "ConditionalAccessExpression"));
+    let collections = statement("x = a ? [1] : [2];");
+    assert!(has_node(&collections, "CollectionExpression"));
+    assert!(!has_node(&collections, "ConditionalAccessExpression"));
+    assert!(has_node(&statement("F(x => x);"), "SimpleLambdaExpression"));
+    assert!(has_node(&statement("F((int a) => a);"), "ParenthesizedLambdaExpression"));
+    assert!(has_node(&statement("var (a, b) = t;"), "ParenthesizedVariableDesignation"));
+    let shift = statement("x = a >> b;");
+    assert!(
+      has_node(&shift, "RightShiftExpression")
+        && shift.contains("T GreaterThanGreaterThanToken \">>\"")
+    );
+    assert!(!has_node(&statement("List<List<int>> x;"), "RightShiftExpression"));
+    assert!(has_node(&statement("Foo.\nBar x;"), "LocalDeclarationStatement"));
+  }
+
+  #[test]
+  fn rejects_what_roslyn_rejects() {
+    for text in [
+      "class C { void M() { int x = 1 } }",
+      "class C {",
+      "#if A\nclass C { }\n",
+      "class C { }\n#define X\n",
+      "class C { string s = \"\\q\"; }",
+      "class C { char c = 'ab'; }",
+      "class C { long x = 18446744073709551616; }",
+      "class C { void M() { var x = a...b; } }",
+      "class C { string s = $\"{\"; }",
+      "class C { void M() { try { } } }",
+      "class C { void M() { var x = (1,); } }",
+      "class C { }\n#:package X\n",
+      "class C {\n<<<<<<< HEAD\n}\n",
+    ] {
+      assert!(parse(text, &[], &mut Tree::default()).is_err(), "{text}");
+    }
+    // Roslyn reports `#error`, but CSharpier formats the file anyway.
+    assert!(parse("#error stop\nclass C { }\n", &[], &mut Tree::default()).is_ok());
+  }
+
+  #[test]
+  fn defines_symbols() {
+    let text = "#if A && !B\nclass Yes { }\n#else\nclass No { }\n#endif\n";
+    assert!(dump(text, &["A"]).contains("\"Yes\""));
+    assert!(dump(text, &["A", "B"]).contains("\"No\""));
+    assert!(dump(&format!("#undef A\n{text}"), &["A"]).contains("\"No\""));
+  }
+
+  #[test]
+  fn gives_up_on_deep_nesting() {
+    let text = format!("class C {{ int x = {}1{}; }}", "(".repeat(5000), ")".repeat(5000));
+    assert!(matches!(parse(&text, &[], &mut Tree::default()), Err(Error::TooDeep)));
+    let text =
+      format!("class C {{ string x = $\"{{{}1{}}}\"; }}", "(".repeat(100_000), ")".repeat(100_000));
+    assert!(matches!(parse(&text, &[], &mut Tree::default()), Err(Error::TooDeep)));
+  }
+
+  #[test]
+  fn keeps_interpolations_trivia_and_directives_in_place() {
+    let text =
+      "#region R\nclass C { string s = $\"a{ x , 3 :N2}b\" + $@\"{\n  y }\"; }\n#endregion\n";
+    let dumped = dump(text, &[]);
+    assert!(dumped.contains("N InterpolationAlignmentClause"));
+    assert!(dumped.contains("N InterpolationFormatClause"));
+    // What reads a dump back must find the same tree: the structures of directives follow the text's tokens.
+    let tree = Tree::load(&dumped).unwrap();
+    assert_eq!(tree.dump(), dumped);
+    assert_eq!(tree.text(), text);
+  }
 
   fn show(
     text: &str,
@@ -175,6 +316,67 @@ mod tests {
       }
     }
     out
+  }
+
+  /// Compares the trees of the sources in `TIDY_CSHARP_SOURCES`, parsed with the preprocessor symbols in
+  /// `TIDY_CSHARP_SYMBOLS` (separated by commas), with the trees that the oracle wrote to `TIDY_CSHARP_TREES` with
+  /// the same symbols, and checks that the sources Roslyn rejects fail.
+  #[test]
+  #[ignore]
+  fn parses_as_roslyn() {
+    let trees =
+      std::path::PathBuf::from(std::env::var("TIDY_CSHARP_TREES").expect("TIDY_CSHARP_TREES"));
+    let sources =
+      std::path::PathBuf::from(std::env::var("TIDY_CSHARP_SOURCES").expect("TIDY_CSHARP_SOURCES"));
+    let symbols = std::env::var("TIDY_CSHARP_SYMBOLS").unwrap_or_default();
+    let symbols: Vec<&str> = symbols.split(',').filter(|it| !it.is_empty()).collect();
+    let mut stack = vec![trees.clone()];
+    let (mut passed, mut failed) = (0, 0);
+    let mut tree = Tree::default();
+    while let Some(dir) = stack.pop() {
+      for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+          stack.push(path);
+          continue;
+        }
+        let relative = path.strip_prefix(&trees).unwrap().to_string_lossy().to_string();
+        let (source, error) = if let Some(it) = relative.strip_suffix(".tree") {
+          (it.to_owned(), false)
+        } else if let Some(it) = relative.strip_suffix(".error") {
+          (it.to_owned(), true)
+        } else {
+          continue;
+        };
+        let Ok(text) = std::fs::read_to_string(sources.join(&source)) else { continue };
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned();
+        let result = parse(&text, &symbols, &mut tree);
+        let ok = match (error, result) {
+          (true, result) => result.is_err(),
+          (false, Err(error)) => {
+            eprintln!("{source}: {error:?}");
+            false
+          }
+          (false, Ok(())) => {
+            let expected = std::fs::read_to_string(&path).unwrap();
+            let actual = tree.dump();
+            let same = expected == actual;
+            if !same {
+              let at = expected.lines().zip(actual.lines()).position(|(a, b)| a != b).unwrap_or(0);
+              eprintln!("{source}: line {}", at + 1);
+            }
+            same
+          }
+        };
+        if ok {
+          passed += 1;
+        } else {
+          failed += 1;
+        }
+      }
+    }
+    eprintln!("parser: {passed} pass, {failed} fail");
+    assert_eq!(failed, 0);
   }
 
   /// Compares the lexer's tokens with the tokens of the trees that the oracle wrote to `TIDY_CSHARP_TREES`, for the
@@ -258,13 +460,7 @@ mod tests {
           }
           let merged = ["GreaterThanGreaterThan", "DotDotToken"].iter().any(|it| e.starts_with(it));
           if merged {
-            let parts = if e.starts_with("GreaterThanGreaterThanGreaterThanEquals") {
-              3
-            } else if e.starts_with("GreaterThanGreaterThanGreaterThan") {
-              3
-            } else {
-              2
-            };
+            let parts = if e.starts_with("GreaterThanGreaterThanGreaterThan") { 3 } else { 2 };
             i += 1;
             j += parts;
             continue;

@@ -42,7 +42,6 @@ pub(super) enum ParseTypeMode {
   Parameter,
   AfterIs,
   DefinitePattern,
-  AfterOut,
   AfterRef,
   AfterTupleComma,
   AsExpression,
@@ -62,11 +61,16 @@ impl Parser<'_> {
   // ───────────────────────────── identifiers ─────────────────────────────
 
   /// Roslyn's `IsTrueIdentifier()`: an identifier that isn't a contextual keyword where it would be one.
+  #[inline]
   pub(super) fn is_true_identifier(&mut self) -> bool {
-    self.kind() == K::IdentifierToken
-      && !self.is_current_token_definitely_partial_modifier(false)
-      && !self.is_current_token_query_keyword_in_query()
-      && !self.is_current_token_where_of_constraint_clause()
+    if self.kind() != K::IdentifierToken {
+      return false;
+    }
+    // Only contextual keywords can be anything but identifiers.
+    self.ckind() == K::IdentifierToken
+      || (!self.is_current_token_definitely_partial_modifier(false)
+        && !self.is_current_token_query_keyword_in_query()
+        && !self.is_current_token_where_of_constraint_clause())
   }
 
   pub(super) fn is_current_token_query_keyword_in_query(&self) -> bool {
@@ -77,6 +81,9 @@ impl Parser<'_> {
   pub(super) fn parse_identifier_token(&mut self) -> PResult<Elem> {
     if self.kind() != K::IdentifierToken {
       return self.missing(K::IdentifierToken);
+    }
+    if self.ckind() == K::IdentifierToken {
+      return Ok(self.eat());
     }
     if self.is_current_token_definitely_partial_modifier(false)
       || self.is_current_token_query_keyword_in_query()
@@ -502,6 +509,9 @@ impl Parser<'_> {
 
   /// Roslyn's `ScanType(mode, out lastTokenOfType)`, with the kind of the last token of the type.
   pub(super) fn scan_type_last(&mut self, mode: ParseTypeMode) -> (ScanTypeFlags, K) {
+    if self.out_of_stack() {
+      return (ScanTypeFlags::NotType, K::None);
+    }
     let mut result;
     let mut last;
     if self.kind() == K::RefKeyword {
@@ -759,7 +769,6 @@ impl Parser<'_> {
       ParseTypeMode::DefinitePattern => {
         opt::IN_EXPRESSION | opt::DEFINITE_PATTERN | opt::POSSIBLE_PATTERN
       }
-      ParseTypeMode::AfterOut => opt::IN_EXPRESSION | opt::AFTER_OUT,
       ParseTypeMode::AfterTupleComma => opt::IN_EXPRESSION | opt::AFTER_TUPLE_COMMA,
       ParseTypeMode::FirstElementOfPossibleTupleLiteral => {
         opt::IN_EXPRESSION | opt::FIRST_ELEMENT_OF_POSSIBLE_TUPLE_LITERAL

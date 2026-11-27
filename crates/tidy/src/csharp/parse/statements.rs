@@ -159,7 +159,8 @@ impl Parser<'_> {
       }
       K::UnsafeKeyword => match self.peek_kind(1) {
         K::OpenParenToken => {
-          return self.parse_expression_statement_or_local_function_starting_with_unsafe(attributes);
+          return self
+            .parse_expression_statement_or_local_function_starting_with_unsafe(attributes);
         }
         K::OpenBraceToken => return self.parse_unsafe_statement(attributes),
         _ => {}
@@ -1088,8 +1089,7 @@ impl Parser<'_> {
       if !scoped.is_absent() {
         return Ok((self.parse_parenthesized_variable_declaration(0, scoped)?, Elem::ABSENT));
       }
-      let scan = self.scan_type(false);
-      scan
+      self.scan_type(false)
     };
     if scan == ScanTypeFlags::NullableType {
       if self.kind() != K::IdentifierToken {

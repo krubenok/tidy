@@ -3,7 +3,7 @@
 
 use super::Fail;
 use super::lexer::Lexed;
-use crate::csharp::syntax::{Elem, SyntaxKind, Tree, nodes};
+use crate::csharp::syntax::{Elem, NONE, NodeData, SyntaxKind, Tree, nodes};
 
 pub(super) type PResult<T> = Result<T, Fail>;
 pub(super) type K = SyntaxKind;
@@ -45,6 +45,17 @@ pub(super) mod term {
 /// How deep the parse may nest before it gives up, as Roslyn does when its stack runs out.
 const MAX_DEPTH: u32 = 1500;
 
+/// How much of the stack the parse may use before it gives up: half of the smallest stack it may run on, Windows'
+/// main thread's.
+pub(super) const STACK_BUDGET: usize = 512 << 10;
+
+/// Where the stack is now: the address of a local.
+#[inline(always)]
+pub(super) fn stack_position() -> usize {
+  let marker = 0u8;
+  std::hint::black_box(&marker) as *const u8 as usize
+}
+
 pub(super) struct Parser<'a> {
   pub(super) tokens: &'a [Lexed],
   pub(super) pos: usize,
@@ -64,15 +75,16 @@ pub(super) struct Parser<'a> {
   pub(super) in_field_keyword: bool,
   pub(super) force_conditional_access: bool,
   pub(super) depth: u32,
+  /// Where the stack was when the parse began.
+  stack: usize,
 }
 
 /// Roslyn's `ResetPoint`: where to go back to.
 #[derive(Clone, Copy)]
 pub(super) struct Reset {
   pos: usize,
-  nodes: usize,
-  slots: usize,
-  tokens: usize,
+  /// The lengths of the tree's arrays.
+  tree: [usize; 4],
   /// The length of the scratch stack.
   pub(super) scratch: usize,
   term: u32,
@@ -87,12 +99,13 @@ pub(super) struct Reset {
 }
 
 impl<'a> Parser<'a> {
-  pub(super) fn new(tokens: &'a [Lexed], tree: &'a mut Tree) -> Self {
+  /// A parser of `tokens` into `tree`, with `scratch` for its lists.
+  pub(super) fn new(tokens: &'a [Lexed], tree: &'a mut Tree, scratch: Vec<Elem>) -> Self {
     Parser {
       tokens,
       pos: 0,
       tree,
-      scratch: Vec::with_capacity(256),
+      scratch,
       speculating: 0,
       errors: 0,
       first_error: None,
@@ -103,6 +116,7 @@ impl<'a> Parser<'a> {
       in_field_keyword: false,
       force_conditional_access: false,
       depth: 0,
+      stack: stack_position(),
     }
   }
 
@@ -145,11 +159,6 @@ impl<'a> Parser<'a> {
   #[inline]
   pub(super) fn peek_ckind(&self, n: usize) -> K {
     self.peek(n).contextual
-  }
-
-  /// The token before the current one: Roslyn's previous token, for the trivia between them.
-  pub(super) fn prev(&self) -> &Lexed {
-    &self.tokens[self.pos.saturating_sub(1)]
   }
 
   fn advance(&mut self) {
@@ -238,8 +247,8 @@ impl<'a> Parser<'a> {
   /// Fails for a construct that nests too deeply.
   pub(super) fn enter(&mut self) -> PResult<()> {
     self.depth += 1;
-    if self.depth > MAX_DEPTH {
-      let fail = Fail { at: self.cur().start, message: "the text nests too deeply" };
+    if self.depth > MAX_DEPTH || self.stack.abs_diff(stack_position()) > STACK_BUDGET {
+      let fail = Fail { at: self.cur().start, message: super::TOO_DEEP };
       self.fatal.get_or_insert(fail);
       return Err(fail);
     }
@@ -248,6 +257,16 @@ impl<'a> Parser<'a> {
 
   pub(super) fn leave(&mut self) {
     self.depth -= 1;
+  }
+
+  /// Whether a scan, which can't fail, has used too much of the stack: the parse then fails at its end.
+  pub(super) fn out_of_stack(&mut self) -> bool {
+    if self.stack.abs_diff(stack_position()) <= STACK_BUDGET {
+      return false;
+    }
+    let fail = Fail { at: self.cur().start, message: super::TOO_DEEP };
+    self.fatal.get_or_insert(fail);
+    true
   }
 
   // ───────────────────────────── reset points ─────────────────────────────
@@ -300,9 +319,7 @@ impl<'a> Parser<'a> {
   pub(super) fn checkpoint(&self) -> Reset {
     Reset {
       pos: self.pos,
-      nodes: self.tree.nodes.len(),
-      slots: self.tree.slots.len(),
-      tokens: self.tree.tokens.len(),
+      tree: self.tree.checkpoint(),
       scratch: self.scratch.len(),
       term: self.term,
       in_async: self.in_async,
@@ -318,9 +335,7 @@ impl<'a> Parser<'a> {
   /// Goes back to a checkpoint.
   pub(super) fn rewind(&mut self, point: &Reset) {
     self.pos = point.pos;
-    self.tree.nodes.truncate(point.nodes);
-    self.tree.slots.truncate(point.slots);
-    self.tree.tokens.truncate(point.tokens);
+    self.tree.truncate(point.tree);
     self.scratch.truncate(point.scratch);
     self.term = point.term;
     self.in_async = point.in_async;
@@ -341,7 +356,54 @@ impl<'a> Parser<'a> {
 
   pub(super) fn node(&mut self, kind: K, slots: &[Elem]) -> Elem {
     debug_assert_eq!(nodes::slot_count(kind), Some(slots.len()), "{kind:?}");
-    Elem::node(self.tree.add_node(kind, slots, 0))
+    // `Tree::add_node`, for the few slots of a node.
+    let tree = &mut *self.tree;
+    let id = tree.nodes.len() as u32;
+    let first_slot = tree.slots.len() as u32;
+    let (mut first_token, mut end_token) = (NONE, 0);
+    tree.slots.reserve(slots.len());
+    for &slot in slots {
+      tree.slots.push(slot);
+      let (start, end) = if let Some(token) = slot.as_token() {
+        tree.tokens[token as usize].parent = id;
+        (token, token + 1)
+      } else if let Some(node) = slot.as_node() {
+        let data = &mut tree.nodes[node as usize];
+        data.parent = id;
+        let range = (data.first_token, data.end_token);
+        if data.kind == K::List {
+          let (first, count) = (data.first_slot as usize, data.slot_count as usize);
+          for at in first..first + count {
+            let elem = tree.slots[at];
+            if let Some(token) = elem.as_token() {
+              tree.tokens[token as usize].parent = id;
+            } else if let Some(node) = elem.as_node() {
+              tree.nodes[node as usize].parent = id;
+            }
+          }
+        }
+        range
+      } else {
+        continue;
+      };
+      if first_token == NONE {
+        first_token = start;
+      }
+      end_token = end;
+    }
+    if first_token == NONE {
+      first_token = 0;
+    }
+    tree.nodes.push(NodeData {
+      kind,
+      flags: 0,
+      parent: NONE,
+      first_slot,
+      slot_count: slots.len() as u32,
+      first_token,
+      end_token,
+    });
+    Elem::node(id)
   }
 
   /// Where a list starts on the scratch stack.
@@ -357,10 +419,33 @@ impl<'a> Parser<'a> {
 
   /// The list of the elements pushed since `mark`, or nothing if there are none.
   pub(super) fn list(&mut self, mark: usize) -> Elem {
-    if self.scratch.len() == mark {
+    let count = self.scratch.len() - mark;
+    if count == 0 {
       return Elem::ABSENT;
     }
-    let id = self.tree.add_node(K::List, &self.scratch[mark..], 0);
+    // A list's elements are in the text's order, and each has tokens: its tokens run from its first element's to its
+    // last's. Its elements get their parent when a node takes the list.
+    let range = |tree: &Tree, elem: Elem| match (elem.as_token(), elem.as_node()) {
+      (Some(token), _) => (token, token + 1),
+      (_, Some(node)) => {
+        (tree.nodes[node as usize].first_token, tree.nodes[node as usize].end_token)
+      }
+      _ => (0, 0),
+    };
+    let (first_token, _) = range(self.tree, self.scratch[mark]);
+    let (_, end_token) = range(self.tree, self.scratch[self.scratch.len() - 1]);
+    let id = self.tree.nodes.len() as u32;
+    let first_slot = self.tree.slots.len() as u32;
+    self.tree.slots.extend_from_slice(&self.scratch[mark..]);
+    self.tree.nodes.push(NodeData {
+      kind: K::List,
+      flags: 0,
+      parent: NONE,
+      first_slot,
+      slot_count: count as u32,
+      first_token,
+      end_token,
+    });
     self.scratch.truncate(mark);
     Elem::node(id)
   }
@@ -417,21 +502,9 @@ impl<'a> Parser<'a> {
     (data.end_token > data.first_token).then_some(data.end_token - 1)
   }
 
-  /// Whether a token in the tree has trailing trivia.
-  pub(super) fn has_trailing(&self, token: u32) -> bool {
-    let data = &self.tree.tokens[token as usize];
-    data.end > data.trailing
-  }
-
   /// The text of a token in the tree.
   pub(super) fn token_text(&self, token: u32) -> &str {
     let data = &self.tree.tokens[token as usize];
     &self.tree.text[data.start as usize..(data.start + data.len) as usize]
-  }
-
-  /// The text of the current token.
-  pub(super) fn text(&self) -> &str {
-    let token = self.cur();
-    &self.tree.text[token.start as usize..(token.start + token.len) as usize]
   }
 }

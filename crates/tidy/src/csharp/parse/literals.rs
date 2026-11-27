@@ -9,6 +9,23 @@ use super::lexer::{
 use super::unicode;
 use crate::csharp::syntax::SyntaxKind;
 
+/// What an ASCII byte can be in an identifier: [`WORD_START`] for a letter or `_`, `1` for a digit, `0` for neither.
+pub(super) static ASCII_WORD: [u8; 256] = {
+  let mut table = [0u8; 256];
+  let mut byte = 0;
+  while byte < 128 {
+    table[byte] = match byte as u8 {
+      b'a'..=b'z' | b'A'..=b'Z' | b'_' => WORD_START,
+      b'0'..=b'9' => 1,
+      _ => 0,
+    };
+    byte += 1;
+  }
+  table
+};
+
+const WORD_START: u8 = 2;
+
 impl Lexer<'_> {
   // ───────────────────────────── identifiers ─────────────────────────────
 
@@ -20,30 +37,20 @@ impl Lexer<'_> {
     if !plain {
       return Ok(Some((SyntaxKind::IdentifierToken, SyntaxKind::IdentifierToken)));
     }
-    let text = &self.bytes[start..self.pos];
-    let keyword = facts::keyword_kind(text);
-    if keyword != SyntaxKind::None {
-      return Ok(Some((keyword, keyword)));
-    }
-    let contextual = facts::contextual_keyword_kind(text);
-    if contextual != SyntaxKind::None {
-      return Ok(Some((SyntaxKind::IdentifierToken, contextual)));
-    }
-    Ok(Some((SyntaxKind::IdentifierToken, SyntaxKind::IdentifierToken)))
+    Ok(Some(facts::word_kind(&self.bytes[start..self.pos])))
   }
 
   /// Roslyn's `ScanIdentifier`: reads an identifier, and tells if it is plain, neither verbatim nor with escapes, or
   /// `None` if there's none.
   pub(super) fn scan_identifier(&mut self) -> LResult<Option<bool>> {
     let start = self.pos;
-    let mut at = start;
-    if matches!(self.peek(0), b'a'..=b'z' | b'A'..=b'Z' | b'_') {
-      while at < self.limit
-        && matches!(self.bytes[at], b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_')
-      {
+    let bytes = &self.bytes[..self.limit];
+    if start < bytes.len() && ASCII_WORD[bytes[start] as usize] == WORD_START {
+      let mut at = start + 1;
+      while at < bytes.len() && ASCII_WORD[bytes[at] as usize] != 0 {
         at += 1;
       }
-      if at == self.limit || (self.bytes[at] < 0x80 && self.bytes[at] != b'\\') {
+      if at == bytes.len() || (bytes[at] < 0x80 && bytes[at] != b'\\') {
         self.pos = at;
         return Ok(Some(true));
       }
@@ -405,6 +412,15 @@ impl Lexer<'_> {
     self.pos += 1;
     let mut units = 0usize;
     loop {
+      if quote == b'"' {
+        // Only a character literal counts its characters: skip a string's plain ones.
+        let bytes = &self.bytes[..self.limit];
+        let rest = &bytes[self.pos..];
+        let plain = rest
+          .iter()
+          .position(|&byte| matches!(byte, b'"' | b'\\' | b'\r' | b'\n') || byte >= 0xC2);
+        self.pos += plain.unwrap_or(rest.len());
+      }
       if self.at_end() || self.is_newline(self.pos) {
         return self.fail(start, "Newline in constant");
       }
@@ -624,6 +640,7 @@ impl Lexer<'_> {
     record: bool,
   ) -> LResult<StringScan> {
     let start = self.pos;
+    self.check_stack(start)?;
     let (kind, dollars, quotes) = self.scan_open_quote(interpolated)?;
     let open = (start as u32, self.pos as u32);
     let mut holes = 0;
@@ -912,6 +929,7 @@ impl Lexer<'_> {
 
   fn scan_hole_bracketed(&mut self, kind: StringKind, end: u8) -> LResult<()> {
     let start = self.pos;
+    self.check_stack(start)?;
     self.pos += 1;
     self.scan_hole_text(kind, end, false)?;
     if self.peek(0) == end && !self.at_end() {

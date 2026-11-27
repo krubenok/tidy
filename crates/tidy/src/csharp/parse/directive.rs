@@ -891,6 +891,7 @@ impl DirectiveParser {
   }
 
   fn parse_not(&mut self, lexer: &mut Lexer<'_>) -> LResult<(Elem, bool)> {
+    lexer.check_stack(self.at)?;
     if self.cur(lexer)?.kind == SyntaxKind::ExclamationToken {
       let op = self.take(lexer)?;
       let (operand, value) = self.parse_not(lexer)?;

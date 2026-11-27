@@ -10,4 +10,4 @@ pub use nodes::*;
 pub use tree::{
   Child, Node, SeparatedList, SyntaxList, Token, TokenList, Tree, Trivia, TriviaList, Typed, flags,
 };
-pub(crate) use tree::{Elem, NONE, TokenData, TriviaData};
+pub(crate) use tree::{Elem, NONE, NodeData, TokenData, TriviaData};

@@ -221,8 +221,11 @@ impl<'a> Docs<'a> {
 
   /// `Doc.Concat`: nothing is `Doc.Null`, and one doc is itself.
   pub fn concat(self, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
-    let mut items = BumpVec::new_in(self.bump);
-    items.extend(docs);
+    let docs = docs.into_iter();
+    let mut items = BumpVec::with_capacity_in(docs.size_hint().0, self.bump);
+    for doc in docs {
+      items.push(doc);
+    }
     self.concat_vec(items)
   }
 
@@ -517,14 +520,22 @@ pub fn is_dotnet_whitespace(char: char) -> bool {
 // ───────────────────────────── PropagateBreaks ─────────────────────────────
 
 /// `PropagateBreaks.RunOn`: breaks the groups around hard lines, and turns the lines inside `ForceFlat` into spaces.
-pub fn propagate_breaks<'a>(document: Doc<'a>) {
-  enum Item<'a> {
-    Doc(Doc<'a>),
-    /// Exits the doc under it.
-    Exit,
-  }
+#[cfg(tidy_bench)]
+pub fn propagate_breaks(document: Doc<'_>) {
+  propagate_breaks_with(document, &mut Vec::new(), &mut Vec::new());
+}
 
-  let mut groups: Vec<&'a Group<'a>> = Vec::new();
+enum Item<'a> {
+  Doc(Doc<'a>),
+  /// Exits the doc under it.
+  Exit,
+}
+
+fn propagate_breaks_with<'a>(
+  document: Doc<'a>,
+  stack: &mut Vec<Item<'a>>,
+  groups: &mut Vec<&'a Group<'a>>,
+) {
   let mut force_flat = 0;
   let mut can_skip_break = false;
   let mut string_count = 0usize;
@@ -538,13 +549,13 @@ pub fn propagate_breaks<'a>(document: Doc<'a>) {
     }
   }
 
-  let mut stack: Vec<Item<'a>> = vec![Item::Doc(document)];
+  stack.push(Item::Doc(document));
   while let Some(top) = stack.last() {
     let doc = match top {
       Item::Exit => {
         stack.pop();
         let Some(Item::Doc(doc)) = stack.pop() else { unreachable!() };
-        on_exit(doc, &mut force_flat, &mut can_skip_break, &mut groups, break_parent);
+        on_exit(doc, &mut force_flat, &mut can_skip_break, groups, break_parent);
         continue;
       }
       Item::Doc(doc) => *doc,
@@ -574,7 +585,7 @@ pub fn propagate_breaks<'a>(document: Doc<'a>) {
               groups.push(next);
             }
           } else {
-            break_parent(&groups);
+            break_parent(groups);
           }
           if line.is_hard_line() {
             string_count_at_last_hard_line = string_count;
@@ -584,7 +595,7 @@ pub fn propagate_breaks<'a>(document: Doc<'a>) {
       }
       Doc::BreakParent => {
         if force_flat == 0 {
-          break_parent(&groups);
+          break_parent(groups);
         }
         true
       }
@@ -597,7 +608,7 @@ pub fn propagate_breaks<'a>(document: Doc<'a>) {
 
     if !enter {
       stack.pop();
-      on_exit(doc, &mut force_flat, &mut can_skip_break, &mut groups, break_parent);
+      on_exit(doc, &mut force_flat, &mut can_skip_break, groups, break_parent);
       continue;
     }
 
@@ -728,25 +739,70 @@ impl Indents {
   }
 }
 
+/// The buffers of the printer, kept between files.
+#[derive(Default)]
+struct Buffers {
+  propagate: Vec<Item<'static>>,
+  groups: Vec<&'static Group<'static>>,
+  remaining: Vec<Command<'static>>,
+  scratch: Vec<Command<'static>>,
+  group_modes: FxHashMap<usize, Mode>,
+  indents: Option<Indents>,
+  region_indents: Vec<u32>,
+}
+
+thread_local! {
+  static BUFFERS: Cell<Buffers> = Cell::new(Buffers::default());
+}
+
+/// An empty list with the allocation of `list`, for items of another lifetime.
+fn recycle<T, U>(mut list: Vec<T>) -> Vec<U> {
+  list.clear();
+  list.into_iter().map(|_| unreachable!()).collect()
+}
+
 /// `DocPrinter.Print`: propagates breaks, then prints `document`.
 pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, output: &mut String) {
-  propagate_breaks(document);
+  let mut buffers = BUFFERS.take();
+  let mut stack = recycle(buffers.propagate);
+  let mut groups = recycle(buffers.groups);
+  propagate_breaks_with(document, &mut stack, &mut groups);
+  buffers.propagate = recycle(stack);
+  buffers.groups = recycle(groups);
+  let indents = match buffers.indents.take() {
+    Some(indents)
+      if indents.use_tabs == options.use_tabs && indents.size == options.indent_size =>
+    {
+      indents
+    }
+    _ => Indents::new(options.use_tabs, options.indent_size),
+  };
+  let mut remaining = recycle(buffers.remaining);
+  remaining.push(Command { indent: 0, mode: Mode::Break, doc: document });
+  buffers.group_modes.clear();
+  buffers.region_indents.clear();
   let mut printer = Printer {
-    remaining: vec![Command { indent: 0, mode: Mode::Break, doc: document }],
-    group_modes: FxHashMap::default(),
+    remaining,
+    group_modes: std::mem::take(&mut buffers.group_modes),
     current_width: 0,
     output,
     should_remeasure: false,
     new_line_next_string_value: false,
     skip_next_new_line: false,
     options,
-    indents: Indents::new(options.use_tabs, options.indent_size),
-    region_indents: Vec::new(),
-    scratch: Vec::new(),
+    indents,
+    region_indents: std::mem::take(&mut buffers.region_indents),
+    scratch: recycle(buffers.scratch),
   };
   while let Some(command) = printer.remaining.pop() {
     printer.process(command);
   }
+  buffers.remaining = recycle(printer.remaining);
+  buffers.scratch = recycle(printer.scratch);
+  buffers.group_modes = printer.group_modes;
+  buffers.region_indents = printer.region_indents;
+  buffers.indents = Some(printer.indents);
+  BUFFERS.set(buffers);
   let output = printer.output;
   let end = output.trim_end_matches(['\r', '\n']).len();
   output.truncate(end);
@@ -1104,7 +1160,7 @@ impl<'a> Printer<'a, '_, '_> {
 }
 
 fn trailing_whitespace_length(value: &str, existing: isize) -> isize {
-  let length = value.len() - value.trim_end_matches([' ', '\t']).len();
+  let length = value.bytes().rev().take_while(|it| matches!(it, b' ' | b'\t')).count();
   if length == value.len() { existing + length as isize } else { length as isize }
 }
 

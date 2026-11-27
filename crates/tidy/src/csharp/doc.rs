@@ -6,11 +6,12 @@
 
 use bumpalo::Bump;
 use bumpalo::collections::Vec as BumpVec;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use std::cell::{Cell, RefCell};
 
 /// A line, CSharpier's `LineDoc` and its kinds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::enum_variant_names, reason = "CSharpier's names")]
 pub enum Line {
   /// `Doc.Line`: a space when flat.
   Line,
@@ -175,6 +176,8 @@ impl<'a> Concat<'a> {
 pub struct Group<'a> {
   pub contents: Cell<Doc<'a>>,
   pub broken: Cell<bool>,
+  /// Whether `propagate_breaks` has been through it: CSharpier's `alreadyVisitedSet`.
+  pub visited: Cell<bool>,
   pub id: Option<&'a str>,
   /// A conditional group's options; its contents are the first.
   pub options: Option<&'a [Doc<'a>]>,
@@ -196,6 +199,7 @@ pub struct IfBreak<'a> {
   pub break_contents: Doc<'a>,
   pub flat_contents: Doc<'a>,
   pub id: Option<&'a str>,
+  #[cfg_attr(not(tidy_bench), allow(dead_code, reason = "for the serializer"))]
   pub indent_if_break: bool,
 }
 
@@ -210,28 +214,25 @@ impl<'a> Docs<'a> {
     Docs { bump }
   }
 
-  /// A string doc of a text that lives as long as the docs.
-  pub fn text(self, text: &'a str) -> Doc<'a> {
-    Doc::Text(text)
-  }
-
-  /// A string doc of a copy of `text`.
-  pub fn owned(self, text: &str) -> Doc<'a> {
-    Doc::Text(self.bump.alloc_str(text))
-  }
-
+  /// A copy of `text` in the arena.
   pub fn str(self, text: &str) -> &'a str {
     self.bump.alloc_str(text)
-  }
-
-  pub fn directive(self, text: &'a str) -> Doc<'a> {
-    Doc::Directive(text)
   }
 
   /// `Doc.Concat`: nothing is `Doc.Null`, and one doc is itself.
   pub fn concat(self, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
     let mut items = BumpVec::new_in(self.bump);
     items.extend(docs);
+    self.concat_vec(items)
+  }
+
+  /// An empty list of docs in the arena, for [`Docs::concat_vec`].
+  pub fn vec(self, capacity: usize) -> BumpVec<'a, Doc<'a>> {
+    BumpVec::with_capacity_in(capacity, self.bump)
+  }
+
+  /// `Doc.Concat` of a list, without copying it.
+  pub fn concat_vec(self, items: BumpVec<'a, Doc<'a>>) -> Doc<'a> {
     match items.len() {
       0 => Doc::Null,
       1 => items[0],
@@ -239,27 +240,22 @@ impl<'a> Docs<'a> {
     }
   }
 
-  /// A concat, even of one doc or none.
-  pub fn concat_always(self, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
-    let mut items = BumpVec::new_in(self.bump);
-    items.extend(docs);
-    Doc::Concat(self.bump.alloc(Concat { items: RefCell::new(items) }))
+  /// `Doc.Group` of a list.
+  pub fn group_vec(self, items: BumpVec<'a, Doc<'a>>) -> Doc<'a> {
+    let contents = self.concat_vec(items);
+    self.group(contents)
   }
 
-  /// `Doc.Join`.
-  pub fn join(self, separator: Doc<'a>, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
-    let mut items = BumpVec::new_in(self.bump);
-    for (index, doc) in docs.into_iter().enumerate() {
-      if index != 0 {
-        items.push(separator);
-      }
-      items.push(doc);
-    }
-    match items.len() {
-      0 => Doc::Null,
-      1 => items[0],
-      _ => Doc::Concat(self.bump.alloc(Concat { items: RefCell::new(items) })),
-    }
+  /// `Doc.Indent` of a list.
+  pub fn indent_vec(self, items: BumpVec<'a, Doc<'a>>) -> Doc<'a> {
+    let contents = self.concat_vec(items);
+    self.indent(contents)
+  }
+
+  /// `Doc.GroupWithId` of a concat.
+  pub fn group_with_id_of(self, id: &'a str, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
+    let contents = self.concat(docs);
+    self.group_with_id(Some(id), contents)
   }
 
   /// `Doc.Group`.
@@ -278,6 +274,7 @@ impl<'a> Docs<'a> {
     Doc::Group(self.bump.alloc(Group {
       contents: Cell::new(contents),
       broken: Cell::new(false),
+      visited: Cell::new(false),
       id,
       options: None,
     }))
@@ -292,6 +289,7 @@ impl<'a> Docs<'a> {
     Doc::Group(self.bump.alloc(Group {
       contents: Cell::new(options[0]),
       broken: Cell::new(false),
+      visited: Cell::new(false),
       id: None,
       options: Some(options),
     }))
@@ -350,14 +348,6 @@ impl<'a> Docs<'a> {
     Doc::AlwaysFits(self.bump.alloc(Cell::new(contents)))
   }
 
-  pub fn leading_comment(self, comment: &'a str, kind: CommentType) -> Doc<'a> {
-    Doc::LeadingComment(comment, kind)
-  }
-
-  pub fn trailing_comment(self, comment: &'a str, kind: CommentType) -> Doc<'a> {
-    Doc::TrailingComment(comment, kind)
-  }
-
   pub fn begin_region(self, text: &'a str) -> Doc<'a> {
     Doc::Region(text, false)
   }
@@ -394,16 +384,15 @@ pub fn remove_initial_double_hard_line_list<'a>(docs: &mut [Doc<'a>]) {
 }
 
 fn remove_in_list<'a>(docs: &mut [Doc<'a>], remove_next: &mut bool) {
-  for at in 0..docs.len() {
-    let doc = docs[at];
+  for doc in docs.iter_mut() {
     if doc.is_hard_line() {
       if *remove_next {
-        docs[at] = Doc::Null;
+        *doc = Doc::Null;
         return;
       }
       *remove_next = true;
     } else {
-      remove_in_doc(doc, remove_next);
+      remove_in_doc(*doc, remove_next);
       return;
     }
   }
@@ -535,7 +524,6 @@ pub fn propagate_breaks<'a>(document: Doc<'a>) {
     Exit,
   }
 
-  let mut visited: FxHashSet<*const Group<'a>> = FxHashSet::default();
   let mut groups: Vec<&'a Group<'a>> = Vec::new();
   let mut force_flat = 0;
   let mut can_skip_break = false;
@@ -574,7 +562,7 @@ pub fn propagate_breaks<'a>(document: Doc<'a>) {
       Doc::Group(group) => {
         can_skip_break = true;
         groups.push(group);
-        visited.insert(group as *const _)
+        !group.visited.replace(true)
       }
       Doc::Line(line) if line.is_hard() => {
         if force_flat == 0 || line == Line::Literal {
@@ -629,7 +617,9 @@ pub fn propagate_breaks<'a>(document: Doc<'a>) {
           {
             items[at] = Doc::Text(if line == Line::Soft { "" } else { " " });
           }
-          stack.push(Item::Doc(items[at]));
+          if !items[at].is_null() {
+            stack.push(Item::Doc(items[at]));
+          }
         }
       }
       Doc::IfBreak(if_break) => {
@@ -769,7 +759,7 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, output: &mut String)
 
 struct Printer<'a, 'o, 'e> {
   remaining: Vec<Command<'a>>,
-  group_modes: FxHashMap<&'a str, Mode>,
+  group_modes: FxHashMap<usize, Mode>,
   current_width: isize,
   output: &'o mut String,
   should_remeasure: bool,
@@ -813,8 +803,11 @@ impl<'a> Printer<'a, '_, '_> {
       Doc::Text(text) | Doc::Directive(text) => self.process_string(text, indent),
       Doc::Concat(concat) => {
         let items = concat.items.borrow();
+        // Nothing prints for `Doc.Null` and empty strings.
         for doc in items.iter().rev() {
-          self.push(*doc, mode, indent);
+          if !matches!(doc, Doc::Null | Doc::Text("")) {
+            self.push(*doc, mode, indent);
+          }
         }
       }
       Doc::Line(line) => self.process_line(line, mode, indent),
@@ -828,11 +821,9 @@ impl<'a> Printer<'a, '_, '_> {
         self.new_line_next_string_value = false;
       }
       Doc::IfBreak(if_break) => {
+        // CSharpier throws when an `IfBreak` comes before the group it targets; this can't.
         let group_mode = match if_break.id {
-          Some(id) => *self
-            .group_modes
-            .get(id)
-            .expect("You cannot use an ifBreak before the group it targets."),
+          Some(id) => self.group_modes.get(&(id.as_ptr() as usize)).copied().unwrap_or(mode),
           None => mode,
         };
         let contents =
@@ -865,8 +856,7 @@ impl<'a> Printer<'a, '_, '_> {
       Doc::ForceFlat(contents) => self.push(contents.get(), Mode::ForceFlat, indent),
       Doc::Region(text, is_end) => {
         let at = if is_end { self.region_indents.pop().unwrap_or(indent) } else { indent };
-        let value = self.indents.list[at as usize].value.clone();
-        self.output.push_str(&value);
+        self.output.push_str(&self.indents.list[at as usize].value);
         if !is_end {
           self.region_indents.push(indent);
         }
@@ -889,15 +879,13 @@ impl<'a> Printer<'a, '_, '_> {
     }
     while let Some(line) = lines.next() {
       if kind == CommentType::SingleLine {
-        let value = self.indents.list[indent as usize].value.clone();
-        self.output.push_str(&value);
+        self.output.push_str(&self.indents.list[indent as usize].value);
       } else {
         let mut spaces = leading_indentation(line, size) as isize + shift;
         if self.options.use_tabs {
           let indent_length = leading_indentation(self.indent_value(indent), size) as isize;
           if spaces >= indent_length {
-            let value = self.indents.list[indent as usize].value.clone();
-            self.output.push_str(&value);
+            self.output.push_str(&self.indents.list[indent as usize].value);
             spaces -= indent_length;
           }
           while spaces > 0 && spaces >= size as isize {
@@ -927,8 +915,7 @@ impl<'a> Printer<'a, '_, '_> {
     if self.new_line_next_string_value {
       trim_trailing_whitespace(self.output);
       self.output.push_str(self.options.end_of_line);
-      let value = self.indents.list[indent as usize].value.clone();
-      self.output.push_str(&value);
+      self.output.push_str(&self.indents.list[indent as usize].value);
       self.current_width = self.indent_length(indent) as isize;
       self.new_line_next_string_value = false;
     }
@@ -962,8 +949,7 @@ impl<'a> Printer<'a, '_, '_> {
           trim_trailing_whitespace(self.output);
         }
         self.output.push_str(self.options.end_of_line);
-        let value = self.indents.list[indent as usize].value.clone();
-        self.output.push_str(&value);
+        self.output.push_str(&self.indents.list[indent as usize].value);
         self.current_width = self.indent_length(indent) as isize;
       }
       if self.skip_next_new_line {
@@ -1004,7 +990,7 @@ impl<'a> Printer<'a, '_, '_> {
     }
     if let Some(id) = group.id {
       let mode = self.remaining.last().unwrap().mode;
-      self.group_modes.insert(id, mode);
+      self.group_modes.insert(id.as_ptr() as usize, mode);
     }
   }
 
@@ -1046,7 +1032,9 @@ impl<'a> Printer<'a, '_, '_> {
         Doc::Concat(concat) => {
           let items = concat.items.borrow();
           for doc in items.iter().rev() {
-            scratch.push(Command { indent, mode, doc: *doc });
+            if !doc.is_null() {
+              scratch.push(Command { indent, mode, doc: *doc });
+            }
           }
         }
         Doc::Line(line) => {
@@ -1073,7 +1061,7 @@ impl<'a> Printer<'a, '_, '_> {
           };
           scratch.push(Command { indent, mode: group_mode, doc: contents });
           if let Some(id) = group.id {
-            self.group_modes.insert(id, group_mode);
+            self.group_modes.insert(id.as_ptr() as usize, group_mode);
           }
         }
         Doc::Indent(contents) => {
@@ -1081,10 +1069,11 @@ impl<'a> Printer<'a, '_, '_> {
           scratch.push(Command { indent, mode, doc: contents.get() });
         }
         Doc::IfBreak(if_break) => {
-          let if_break_mode = match if_break.id.and_then(|id| self.group_modes.get(id)) {
-            Some(mode) => *mode,
-            None => mode,
-          };
+          let if_break_mode =
+            match if_break.id.and_then(|id| self.group_modes.get(&(id.as_ptr() as usize))) {
+              Some(mode) => *mode,
+              None => mode,
+            };
           let contents = if if_break_mode == Mode::Break {
             if_break.break_contents
           } else {
@@ -1122,12 +1111,14 @@ fn trailing_whitespace_length(value: &str, existing: isize) -> isize {
 // ───────────────────────────── DocSerializer ─────────────────────────────
 
 /// `DocSerializer.Serialize`: the doc as CSharpier writes it, to compare with the oracle's `doc` command.
+#[cfg(tidy_bench)]
 pub fn serialize(doc: Doc<'_>) -> String {
   let mut out = String::new();
   serialize_into(doc, &mut out, 0, None);
   out
 }
 
+#[cfg(tidy_bench)]
 fn serialize_into<'a>(doc: Doc<'a>, out: &mut String, indent: usize, parent: Option<Doc<'a>>) {
   let pad = |out: &mut String, by: usize| out.extend(std::iter::repeat_n(' ', by * 4));
   match doc {
@@ -1304,10 +1295,10 @@ mod tests {
     let d = Docs::new(&bump);
     let make = || {
       d.group_of([
-        d.text("call("),
-        d.indent_of([Doc::SOFT_LINE, d.text("first,"), Doc::LINE, d.text("second")]),
+        Doc::Text("call("),
+        d.indent_of([Doc::SOFT_LINE, Doc::Text("first,"), Doc::LINE, Doc::Text("second")]),
         Doc::SOFT_LINE,
-        d.text(")"),
+        Doc::Text(")"),
       ])
     };
     assert_eq!(print_doc(make(), 100), "call(first, second)\n");
@@ -1318,7 +1309,8 @@ mod tests {
   fn hard_lines_break_groups() {
     let bump = Bump::new();
     let d = Docs::new(&bump);
-    let doc = d.group_of([d.text("a"), Doc::LINE, d.text("b"), Doc::HARD_LINE, d.text("c")]);
+    let doc =
+      d.group_of([Doc::Text("a"), Doc::LINE, Doc::Text("b"), Doc::HARD_LINE, Doc::Text("c")]);
     assert_eq!(print_doc(doc, 100), "a\nb\nc\n");
   }
 
@@ -1327,10 +1319,10 @@ mod tests {
     let bump = Bump::new();
     let d = Docs::new(&bump);
     let doc = d.concat([
-      d.text("a"),
-      d.trailing_comment("// c", CommentType::SingleLine),
-      d.text(" "),
-      d.text("b"),
+      Doc::Text("a"),
+      Doc::TrailingComment("// c", CommentType::SingleLine),
+      Doc::Text(" "),
+      Doc::Text("b"),
     ]);
     assert_eq!(print_doc(doc, 100), "a // c\nb\n");
   }

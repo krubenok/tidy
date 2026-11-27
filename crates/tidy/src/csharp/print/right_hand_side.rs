@@ -77,8 +77,8 @@ fn print_break_before_coalesce<'a>(
       d.group_of([
         docs[0],
         d.if_break(
-          d.concat(rest.iter().copied()),
-          d.indent_of(rest.iter().copied()),
+          d.concat_iter(rest.iter().copied()),
+          d.indent(d.concat_iter(rest.iter().copied())),
           Some(group_id),
         ),
       ]),

@@ -240,7 +240,20 @@ impl<'a> Docs<'a> {
   }
 
   /// `Doc.Concat`: nothing is `Doc.Null`, and one doc is itself.
-  pub fn concat<I>(self, docs: I) -> Doc<'a>
+  pub fn concat<const N: usize>(self, docs: [Doc<'a>; N]) -> Doc<'a> {
+    match N {
+      0 => Doc::Null,
+      1 => docs[0],
+      _ => {
+        let (concat, items) =
+          self.bump.alloc((Concat { items: Cell::new(&[]), compiled: Cell::new(false) }, docs));
+        concat.items.set(Cell::from_mut(&mut items[..]).as_slice_of_cells());
+        Doc::Concat(concat)
+      }
+    }
+  }
+
+  pub fn concat_iter<I>(self, docs: I) -> Doc<'a>
   where
     I: IntoIterator<Item = Doc<'a>>,
     I::IntoIter: ExactSizeIterator,
@@ -287,11 +300,7 @@ impl<'a> Docs<'a> {
   }
 
   /// `Doc.GroupWithId` of a concat.
-  pub fn group_with_id_of(
-    self,
-    id: GroupId,
-    docs: impl IntoIterator<Item = Doc<'a>, IntoIter: ExactSizeIterator>,
-  ) -> Doc<'a> {
+  pub fn group_with_id_of<const N: usize>(self, id: GroupId, docs: [Doc<'a>; N]) -> Doc<'a> {
     let contents = self.concat(docs);
     self.group_with_id(Some(id), contents)
   }
@@ -302,10 +311,7 @@ impl<'a> Docs<'a> {
   }
 
   /// `Doc.Group` of a concat.
-  pub fn group_of(
-    self,
-    docs: impl IntoIterator<Item = Doc<'a>, IntoIter: ExactSizeIterator>,
-  ) -> Doc<'a> {
+  pub fn group_of<const N: usize>(self, docs: [Doc<'a>; N]) -> Doc<'a> {
     let contents = self.concat(docs);
     self.group(contents)
   }
@@ -342,10 +348,7 @@ impl<'a> Docs<'a> {
   }
 
   /// `Doc.Indent` of a concat.
-  pub fn indent_of(
-    self,
-    docs: impl IntoIterator<Item = Doc<'a>, IntoIter: ExactSizeIterator>,
-  ) -> Doc<'a> {
+  pub fn indent_of<const N: usize>(self, docs: [Doc<'a>; N]) -> Doc<'a> {
     let contents = self.concat(docs);
     self.indent(contents)
   }
@@ -386,7 +389,7 @@ impl<'a> Docs<'a> {
     self,
     docs: impl IntoIterator<Item = Doc<'a>, IntoIter: ExactSizeIterator>,
   ) -> Doc<'a> {
-    let contents = self.concat(docs);
+    let contents = self.concat_iter(docs);
     Doc::ForceFlat(self.bump.alloc(Cell::new(contents)))
   }
 

@@ -101,10 +101,10 @@ pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) -> Doc
     });
 
   if force_one_line {
-    return d.group(d.concat(one_line()));
+    return d.group(d.concat_iter(one_line()));
   }
 
-  let docs_of = |range: &[PrintedNode<'a>]| d.concat(range.iter().map(|it| it.doc));
+  let docs_of = |range: &[PrintedNode<'a>]| d.concat_iter(range.iter().map(|it| it.doc));
   let expanded = d.concat([
     docs_of(group(0)),
     if should_merge_first_two_groups {
@@ -144,7 +144,7 @@ pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) -> Doc
         && ExpressionStatementSyntax(it).semicolon_token().leading_trivia().any_comment()
     })
     || groups.len() == 1;
-  if expanded_only { expanded } else { d.conditional_group([d.concat(one_line()), expanded]) }
+  if expanded_only { expanded } else { d.conditional_group([d.concat_iter(one_line()), expanded]) }
 }
 
 fn parenthesized_expression_contains_break(printed_node: PrintedNode<'_>) -> bool {
@@ -282,7 +282,7 @@ fn print_indented_group<'a>(
     return Doc::Null;
   }
   let docs_of =
-    |range: &Range<usize>| d.concat(printed_nodes[range.clone()].iter().map(|it| it.doc));
+    |range: &Range<usize>| d.concat_iter(printed_nodes[range.clone()].iter().map(|it| it.doc));
   let mut result = d.vec(groups.len() * 2);
   let mut index = 0;
   while index < groups.len() {
@@ -320,7 +320,7 @@ fn get_possible_contents<'a>(
     return Doc::Null;
   }
   *index += 1;
-  let group = d.group(d.concat(next_group.iter().map(|it| it.doc)));
+  let group = d.group(d.concat_iter(next_group.iter().map(|it| it.doc)));
   let rest = get_possible_contents(printed_nodes, groups, index, c);
   d.indent_of([Doc::HARD_LINE, group, rest])
 }

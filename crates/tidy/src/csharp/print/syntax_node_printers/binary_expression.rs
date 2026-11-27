@@ -8,7 +8,7 @@ pub(crate) fn print<'a>(node: BinaryExpressionSyntax<'a>, c: &mut Context<'a>) -
   let parent = node.parent();
   if parent.is_some_and(|it| it.kind() == SyntaxKind::IfStatement) {
     // Without a group, the `IfBreak`s of the `if` know when this breaks.
-    return d.concat(docs);
+    return d.concat_iter(docs);
   }
   let should_not_indent = parent.is_some_and(|parent| match parent.kind() {
     SyntaxKind::ArrowExpressionClause
@@ -33,9 +33,9 @@ pub(crate) fn print<'a>(node: BinaryExpressionSyntax<'a>, c: &mut Context<'a>) -
     _ => false,
   });
   if should_not_indent {
-    d.group(d.concat(docs))
+    d.group(d.concat_iter(docs))
   } else {
-    d.group_of([docs[0], d.indent(d.concat(docs[1..].iter().copied()))])
+    d.group_of([docs[0], d.indent(d.concat_iter(docs[1..].iter().copied()))])
   }
 }
 
@@ -104,7 +104,7 @@ fn print_parts_inner<'a>(
 
   if binary_on_the_right {
     return if should_group {
-      let rest = d.concat(docs[1..].iter().copied());
+      let rest = d.concat_iter(docs[1..].iter().copied());
       smallvec::smallvec![docs[0], d.group(rest)]
     } else {
       docs

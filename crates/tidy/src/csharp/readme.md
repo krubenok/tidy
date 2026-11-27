@@ -91,6 +91,8 @@ Where a hot path departs from CSharpier's code, it prints the same, and says why
   contiguous buffer (`Compiled::text_buf`) so each run prints with one `push_str`, keeping a leading standalone `" "`
   isolated to preserve `skip_next_new_line` semantics. A group with no lines, `IfBreak`s, ids or comments in it
   prints the same in any mode, so it is printed in place, without measuring it.
+- A fixed-size concat stores its header and child docs together in one arena allocation. It still has the same
+  mutable children as a concat built from a list.
 - Group ids are dense `u32` integers (`GroupId`) instead of formatted strings; CSharpier's `"Prefix #N"` / `"Group_N"`
   names are only materialized in `print::serialize` (`#[cfg(tidy_bench)]`).
 - Texts of an ASCII file are measured by their length: the printers add only ASCII.

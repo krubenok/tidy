@@ -19,6 +19,45 @@ pub(crate) fn print<'a>(node: InvocationExpressionSyntax<'a>, c: &mut Context<'a
 
 pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) -> Doc<'a> {
   let d = c.d;
+  // Fast path for a single `a.b` access or `foo(x)` call without building chain vectors.
+  if node.kind() == SyntaxKind::SimpleMemberAccessExpression {
+    let member = MemberAccessExpressionSyntax(node);
+    let expr = member.expression();
+    let expr_kind = expr.kind();
+    if !matches!(
+      expr_kind,
+      SyntaxKind::InvocationExpression
+        | SyntaxKind::ElementAccessExpression
+        | SyntaxKind::ConditionalAccessExpression
+    ) && !nodes::is_member_access_expression(expr_kind)
+      && !nodes::is_postfix_unary_expression(expr_kind)
+    {
+      let lhs = node::print(expr, c);
+      let op = token::print(member.operator_token(), c);
+      let name = node::print(member.name().0, c);
+      return d.group(d.concat([lhs, d.concat([op, name])]));
+    }
+  } else if node.kind() == SyntaxKind::InvocationExpression {
+    let invocation = InvocationExpressionSyntax(node);
+    let expr = invocation.expression();
+    if matches!(
+      expr.kind(),
+      SyntaxKind::IdentifierName
+        | SyntaxKind::GenericName
+        | SyntaxKind::PredefinedType
+        | SyntaxKind::ThisExpression
+        | SyntaxKind::BaseExpression
+    ) {
+      let lhs = node::print(expr, c);
+      let args = argument_list::print(invocation.argument_list(), c);
+      let doc = d.concat([lhs, args]);
+      return if has_parent(node, |kind| kind == SyntaxKind::InterpolatedStringExpression) {
+        d.group(doc)
+      } else {
+        d.concat([doc, Doc::Null, Doc::Null])
+      };
+    }
+  }
   let parent = node.parent();
   let mut printed_nodes: SmallVec<[PrintedNode<'a>; 16]> = SmallVec::new();
   flatten_and_print_nodes(node, &mut printed_nodes, c);

@@ -669,9 +669,8 @@ impl Op {
 /// Texts next to each other, measured once: they print and measure as their concatenation does.
 #[derive(Clone, Copy, Debug)]
 struct Run {
-  /// Its texts, in `Compiled::texts`.
-  first: u32,
-  count: u32,
+  /// Byte range in `Compiled::text_buf`.
+  start: u32,
   /// Its length in bytes, CSharpier's `outputLength`.
   len: u32,
   /// `GetPrintedWidth`.
@@ -686,6 +685,8 @@ struct Run {
 struct Compiled<'a> {
   ops: Vec<Op>,
   runs: Vec<Run>,
+  /// Contiguous text storage for runs, so `Printer::process_run` copies each run in one `push_str`.
+  text_buf: String,
   texts: Vec<&'a str>,
   /// For each conditional group: how many options it has, the `Part` of its contents, and the `Part` of each option.
   parts: Vec<u32>,
@@ -738,31 +739,45 @@ impl<'a> Compiled<'a> {
   fn clear(&mut self) {
     self.ops.clear();
     self.runs.clear();
+    self.text_buf.clear();
     self.texts.clear();
     self.parts.clear();
     self.ids.clear();
     self.effects = 0;
   }
 
+  #[inline(always)]
   fn id(&mut self, id: Option<&str>) -> u32 {
-    let Some(id) = id else { return NONE };
+    match id {
+      None => NONE,
+      Some(id) => self.id_slow(id),
+    }
+  }
+
+  #[cold]
+  fn id_slow(&mut self, id: &str) -> u32 {
     let next = self.ids.len() as u32;
     *self.ids.entry(id.as_ptr() as usize).or_insert(next)
   }
 
+  #[inline]
   fn push(&mut self, op: Op) -> u32 {
     self.ops.push(op);
     self.ops.len() as u32 - 1
   }
 
   /// Ends the container at `at`.
+  #[inline]
   fn close(&mut self, at: u32) {
     let len = self.ops.len() as u32 - at;
     self.ops[at as usize].set_len(len);
   }
 
+  /// Appends non-empty `text` to the current run (or starts a new run) and returns whether a run
+  /// remains open. A standalone `" "` at the start of a run is kept isolated because
+  /// `Printer::process_run` skips a leading `" "` when `new_line_next_string_value && skip_next_new_line`.
   #[inline(always)]
-  fn text(&mut self, text: &'a str, run_open: bool) {
+  fn text(&mut self, text: &'a str, run_open: bool) -> bool {
     let bytes = text.as_bytes();
     let len = bytes.len() as u32;
     let (trailing, blank) = match bytes.last() {
@@ -779,18 +794,19 @@ impl<'a> Compiled<'a> {
       None => (0, true),
     };
     let width = if self.ascii { len } else { width(text) as u32 };
-    self.texts.push(text);
+    let start = self.text_buf.len() as u32;
+    self.text_buf.push_str(text);
     if run_open {
       let run = self.runs.last_mut().unwrap();
       run.len += len;
-      run.count += 1;
       run.width += width;
       run.trailing = if blank { run.trailing + trailing } else { trailing };
       run.blank &= blank;
+      true
     } else {
-      let first = self.texts.len() as u32 - 1;
-      self.runs.push(Run { first, count: 1, len, width, trailing, blank });
+      self.runs.push(Run { start, len, width, trailing, blank });
       self.push(Op::Text(self.runs.len() as u32 - 1));
+      bytes != b" "
     }
   }
 
@@ -866,9 +882,8 @@ impl<'a> Compiled<'a> {
         state.can_skip_break = false;
         if !text.is_empty() {
           state.string_count += 1;
+          *run_open = self.text(text, *run_open);
         }
-        self.text(text, *run_open);
-        *run_open = true;
       }
       Doc::Concat(concat) => {
         let items = concat.items();
@@ -891,9 +906,8 @@ impl<'a> Compiled<'a> {
               state.can_skip_break = false;
               if !text.is_empty() {
                 state.string_count += 1;
+                *run_open = self.text(text, *run_open);
               }
-              self.text(text, *run_open);
-              *run_open = true;
             }
             other => self.propagate_walk(other, state, stack, run_open, exact),
           }
@@ -1092,8 +1106,9 @@ impl<'a> Compiled<'a> {
       match doc {
         Doc::Null | Doc::BreakParent => continue,
         Doc::Text(text) => {
-          self.text(text, run_open);
-          run_open = true;
+          if !text.is_empty() {
+            run_open = self.text(text, run_open);
+          }
           continue;
         }
         Doc::Concat(concat) => {
@@ -1287,6 +1302,7 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, ascii: bool, output:
   let mut compiled = Compiled {
     ops: old.ops,
     runs: old.runs,
+    text_buf: old.text_buf,
     texts: recycle(old.texts),
     parts: old.parts,
     ids: old.ids,
@@ -1357,6 +1373,7 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, ascii: bool, output:
   buffers.compiled = Compiled {
     ops: compiled.ops,
     runs: compiled.runs,
+    text_buf: compiled.text_buf,
     texts: recycle(compiled.texts),
     parts: compiled.parts,
     ids: compiled.ids,
@@ -1608,19 +1625,24 @@ impl Printer<'_, '_, '_> {
   }
 
   /// The texts of a run, each as `ProcessString` prints it.
+  #[inline]
   fn process_run(&mut self, run: Run, indent: u32) {
-    let code = self.code;
-    let texts = &code.texts[run.first as usize..(run.first + run.count) as usize];
+    let text = &self.code.text_buf[run.start as usize..(run.start + run.len) as usize];
     if !self.new_line_next_string_value {
-      for text in texts {
-        self.output.push_str(text);
-      }
+      self.output.push_str(text);
       self.current_width += run.width as isize;
       return;
     }
-    for text in texts {
-      self.process_string(text, indent);
+    if self.skip_next_new_line && text == " " {
+      return;
     }
+    trim_trailing_whitespace(self.output);
+    self.output.push_str(self.options.end_of_line);
+    self.output.push_str(&self.indents.list[indent as usize].value);
+    self.current_width = self.indent_length(indent) as isize;
+    self.new_line_next_string_value = false;
+    self.output.push_str(text);
+    self.current_width += run.width as isize;
   }
 
   fn process_string(&mut self, text: &str, indent: u32) {

@@ -46,14 +46,17 @@ pub(crate) fn print<'a>(
     let member = members.get(member_index);
     let leading_trivia = member.leading_trivia();
 
-    if token::has_leading_comment_matching(leading_trivia, csharpier_ignore::is_ignore_end) {
+    if c.ignores
+      && token::has_leading_comment_matching(leading_trivia, csharpier_ignore::is_ignore_end)
+    {
       skip_adding_line_because_ignore_ended = true;
       result.push(Doc::Text(d.str(dotnet_trim(unformatted_code.as_deref().unwrap_or_default()))));
       if let Some(code) = &mut unformatted_code {
         code.clear();
       }
       print_unformatted = false;
-    } else if token::has_leading_comment_matching(leading_trivia, csharpier_ignore::is_ignore_start)
+    } else if c.ignores
+      && token::has_leading_comment_matching(leading_trivia, csharpier_ignore::is_ignore_start)
     {
       if !print_unformatted && member_index > 0 {
         result.push(Doc::HARD_LINE);

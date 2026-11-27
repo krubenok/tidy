@@ -9,7 +9,7 @@ pub(crate) fn print<'a>(node: Node<'a>, c: &mut Context<'a>) -> Doc<'a> {
     c.state.too_deep = true;
     return Doc::Null;
   }
-  if csharpier_ignore::is_node_ignored(node) {
+  if c.ignores && csharpier_ignore::is_node_ignored(node) {
     let unformatted_code = Doc::Text(csharpier_ignore::print_without_formatting_trimmed(node, c));
     return if node.is_statement() {
       c.d.concat([extra_new_lines::print(node), unformatted_code])

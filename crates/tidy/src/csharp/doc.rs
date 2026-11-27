@@ -233,13 +233,24 @@ impl<'a> Docs<'a> {
   }
 
   /// `Doc.Concat`: nothing is `Doc.Null`, and one doc is itself.
-  pub fn concat(self, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
-    let docs = docs.into_iter();
-    let mut items = BumpVec::with_capacity_in(docs.size_hint().0, self.bump);
-    for doc in docs {
-      items.push(doc);
+  pub fn concat<I>(self, docs: I) -> Doc<'a>
+  where
+    I: IntoIterator<Item = Doc<'a>>,
+    I::IntoIter: ExactSizeIterator,
+  {
+    let mut docs = docs.into_iter();
+    match docs.len() {
+      0 => Doc::Null,
+      1 => docs.next().unwrap(),
+      _ => self.concat_slice(self.bump.alloc_slice_fill_iter(docs)),
     }
-    self.concat_vec(items)
+  }
+
+  fn concat_slice(self, items: &'a mut [Doc<'a>]) -> Doc<'a> {
+    Doc::Concat(self.bump.alloc(Concat {
+      items: Cell::new(Cell::from_mut(items).as_slice_of_cells()),
+      compiled: Cell::new(false),
+    }))
   }
 
   /// An empty list of docs in the arena, for [`Docs::concat_vec`].
@@ -252,10 +263,7 @@ impl<'a> Docs<'a> {
     match items.len() {
       0 => Doc::Null,
       1 => items[0],
-      _ => Doc::Concat(self.bump.alloc(Concat {
-        items: Cell::new(Cell::from_mut(items.into_bump_slice_mut()).as_slice_of_cells()),
-        compiled: Cell::new(false),
-      })),
+      _ => self.concat_slice(items.into_bump_slice_mut()),
     }
   }
 
@@ -272,7 +280,11 @@ impl<'a> Docs<'a> {
   }
 
   /// `Doc.GroupWithId` of a concat.
-  pub fn group_with_id_of(self, id: &'a str, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
+  pub fn group_with_id_of(
+    self,
+    id: &'a str,
+    docs: impl IntoIterator<Item = Doc<'a>, IntoIter: ExactSizeIterator>,
+  ) -> Doc<'a> {
     let contents = self.concat(docs);
     self.group_with_id(Some(id), contents)
   }
@@ -283,7 +295,10 @@ impl<'a> Docs<'a> {
   }
 
   /// `Doc.Group` of a concat.
-  pub fn group_of(self, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
+  pub fn group_of(
+    self,
+    docs: impl IntoIterator<Item = Doc<'a>, IntoIter: ExactSizeIterator>,
+  ) -> Doc<'a> {
     let contents = self.concat(docs);
     self.group(contents)
   }
@@ -320,7 +335,10 @@ impl<'a> Docs<'a> {
   }
 
   /// `Doc.Indent` of a concat.
-  pub fn indent_of(self, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
+  pub fn indent_of(
+    self,
+    docs: impl IntoIterator<Item = Doc<'a>, IntoIter: ExactSizeIterator>,
+  ) -> Doc<'a> {
     let contents = self.concat(docs);
     self.indent(contents)
   }
@@ -357,7 +375,10 @@ impl<'a> Docs<'a> {
   }
 
   /// `Doc.ForceFlat`.
-  pub fn force_flat(self, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
+  pub fn force_flat(
+    self,
+    docs: impl IntoIterator<Item = Doc<'a>, IntoIter: ExactSizeIterator>,
+  ) -> Doc<'a> {
     let contents = self.concat(docs);
     Doc::ForceFlat(self.bump.alloc(Cell::new(contents)))
   }
@@ -508,9 +529,9 @@ pub fn read_lines(text: &str) -> impl Iterator<Item = &str> {
       rest = None;
       return None;
     }
-    match text.find(['\r', '\n']) {
+    match text.bytes().position(|it| matches!(it, b'\r' | b'\n')) {
       Some(at) => {
-        let skip = if text[at..].starts_with("\r\n") { 2 } else { 1 };
+        let skip = if text.as_bytes()[at..].starts_with(b"\r\n") { 2 } else { 1 };
         rest = Some(&text[at + skip..]);
         Some(&text[..at])
       }
@@ -524,7 +545,24 @@ pub fn read_lines(text: &str) -> impl Iterator<Item = &str> {
 
 /// .NET's `string.Trim()`: Unicode whitespace at both ends.
 pub fn dotnet_trim(text: &str) -> &str {
-  text.trim_matches(is_dotnet_whitespace)
+  // ASCII whitespace first, then the rest if a character above ASCII is at an end.
+  let bytes = text.as_bytes();
+  let is_space = |byte: u8| matches!(byte, b'\t'..=b'\r' | b' ');
+  let mut start = 0;
+  while start < bytes.len() && is_space(bytes[start]) {
+    start += 1;
+  }
+  let mut end = bytes.len();
+  while end > start && is_space(bytes[end - 1]) {
+    end -= 1;
+  }
+  let text = &text[start..end];
+  match (text.as_bytes().first(), text.as_bytes().last()) {
+    (Some(first), Some(last)) if *first >= 0x80 || *last >= 0x80 => {
+      text.trim_matches(is_dotnet_whitespace)
+    }
+    _ => text,
+  }
 }
 
 /// .NET's `char.IsWhiteSpace`.
@@ -868,6 +906,31 @@ impl<'a> Compiled<'a> {
     None
   }
 
+  /// `OnEnter` of a concat: in `ForceFlat`, its lines become spaces. Then its items up to the first container.
+  #[inline(always)]
+  fn propagate_concat(
+    &mut self,
+    state: &mut Propagate<'a, '_>,
+    concat: &'a Concat<'a>,
+    stack: &mut Vec<Frame<'a>>,
+    run_open: &mut bool,
+    exact: &mut bool,
+  ) -> Option<Doc<'a>> {
+    if state.force_flat > 0 {
+      for item in concat.items() {
+        if let Doc::Line(line) = item.get()
+          && line != Line::Literal
+        {
+          item.set(Doc::Text(if line == Line::Soft { "" } else { " " }));
+          // The ops made for it before have the line.
+          *exact &= !concat.compiled.get();
+        }
+      }
+    }
+    concat.compiled.set(true);
+    self.propagate_items(state, concat, 0, stack, run_open)
+  }
+
   /// `PropagateBreaks.RunOn`, which compiles `document` as it walks it. False if the ops it made may not be those of
   /// the doc it leaves, which `compile` then makes again.
   ///
@@ -958,19 +1021,7 @@ impl<'a> Compiled<'a> {
       // Containers first, so each doc is matched once.
       match doc {
         Doc::Concat(concat) => {
-          if state.force_flat > 0 {
-            for item in concat.items() {
-              if let Doc::Line(line) = item.get()
-                && line != Line::Literal
-              {
-                item.set(Doc::Text(if line == Line::Soft { "" } else { " " }));
-                // The ops made for it before have the line.
-                exact &= !concat.compiled.get();
-              }
-            }
-          }
-          concat.compiled.set(true);
-          next = self.propagate_items(&mut state, concat, 0, stack, &mut run_open);
+          next = self.propagate_concat(&mut state, concat, stack, &mut run_open, &mut exact);
           continue;
         }
         Doc::Group(group) => {
@@ -1402,14 +1453,25 @@ struct Printer<'a, 'o, 'e> {
 
 /// `TrimTrailingWhitespace`: the number of spaces and tabs it took off the end.
 fn trim_trailing_whitespace(output: &mut String) -> usize {
-  let end = output.trim_end_matches([' ', '\t']).len();
+  let end = without_trailing_whitespace(output);
   let trimmed = output.len() - end;
   output.truncate(end);
   trimmed
 }
 
+/// The length of `output` without the spaces and tabs at its end.
+fn without_trailing_whitespace(output: &str) -> usize {
+  let bytes = output.as_bytes();
+  let mut end = bytes.len();
+  while end > 0 && matches!(bytes[end - 1], b' ' | b'\t') {
+    end -= 1;
+  }
+  end
+}
+
 fn ends_with_new_line_and_whitespace(output: &str) -> bool {
-  output.trim_end_matches([' ', '\t']).ends_with('\n')
+  let end = without_trailing_whitespace(output);
+  end > 0 && output.as_bytes()[end - 1] == b'\n'
 }
 
 impl Printer<'_, '_, '_> {

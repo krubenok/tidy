@@ -137,6 +137,17 @@ fn print_syntax_token<'a>(
   if kind == SyntaxKind::None {
     return Doc::Null;
   }
+  // Most tokens have only whitespace and line breaks around them, for which both kinds of trivia print nothing.
+  if suffix.is_none()
+    && (skip_leading_trivia || {
+      let leading = leading.unwrap_or(token.leading_trivia());
+      leading.is_empty() || (!c.state.next_trivia_needs_line && is_only_whitespace(leading))
+    })
+    && (skip_trailing_trivia || !has_trailing_comment(token.trailing_trivia()))
+    && !has_multi_line_text(token, kind)
+  {
+    return Doc::Text(token.text());
+  }
   let leading_trivia = if skip_leading_trivia {
     Doc::Null
   } else {

@@ -58,7 +58,7 @@ fn print_in(
   options: &PrintOptions<'_>,
   output: &mut String,
 ) -> Result<(), Error> {
-  let mut context = Context::new(Docs::new(bump), options.end_of_line);
+  let mut context = Context::new(Docs::new(bump), options.end_of_line, tree.text());
   let document = node::print(tree.root(), &mut context);
   if context.state.too_deep {
     return Err(Error::TooDeep);
@@ -77,7 +77,7 @@ pub(crate) fn serialize(tree: &Tree) -> String {
     Some(at) if text[..at].ends_with('\r') => "\r\n",
     _ => "\n",
   };
-  let mut context = Context::new(Docs::new(&bump), line_ending);
+  let mut context = Context::new(Docs::new(&bump), line_ending, text);
   let document = node::print(tree.root(), &mut context);
   doc::propagate_breaks(document);
   doc::serialize(document)
@@ -89,6 +89,8 @@ pub(crate) struct Context<'a> {
   /// `LineEnding`.
   pub line_ending: &'a str,
   pub state: State<'a>,
+  /// Whether the text has `csharpier-ignore` comments: if not, nodes needn't be checked for them.
+  pub ignores: bool,
   group_numbers: FxHashMap<&'static str, u32>,
   next_group: u32,
 }
@@ -105,11 +107,12 @@ pub(crate) struct State<'a> {
 }
 
 impl<'a> Context<'a> {
-  fn new(d: Docs<'a>, line_ending: &str) -> Self {
+  fn new(d: Docs<'a>, line_ending: &str, text: &str) -> Self {
     Context {
       d,
       line_ending: d.str(line_ending),
       state: State::default(),
+      ignores: text.contains("csharpier-ignore"),
       group_numbers: FxHashMap::default(),
       next_group: 0,
     }

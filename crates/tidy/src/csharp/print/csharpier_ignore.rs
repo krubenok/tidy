@@ -66,7 +66,7 @@ pub(crate) fn print_nodes_respecting_range_ignore<'a, T: Typed<'a> + Into<Node<'
   let mut first_unformatted_node: Option<Node<'a>> = None;
   for node in list.iter() {
     let node: Node<'a> = node.into();
-    if token::has_leading_comment_matching(node.leading_trivia(), is_ignore_end) {
+    if c.ignores && token::has_leading_comment_matching(node.leading_trivia(), is_ignore_end) {
       let ignored = d.str(dotnet_trim(unformatted_code.as_deref().unwrap_or_default()));
       statements.push(ignored_code(first_unformatted_node, ignored, c));
       if let Some(code) = &mut unformatted_code {
@@ -74,7 +74,9 @@ pub(crate) fn print_nodes_respecting_range_ignore<'a, T: Typed<'a> + Into<Node<'
       }
       first_unformatted_node = None;
       print_unformatted = false;
-    } else if token::has_leading_comment_matching(node.leading_trivia(), is_ignore_start) {
+    } else if c.ignores
+      && token::has_leading_comment_matching(node.leading_trivia(), is_ignore_start)
+    {
       first_unformatted_node.get_or_insert(node);
       print_unformatted = true;
     }

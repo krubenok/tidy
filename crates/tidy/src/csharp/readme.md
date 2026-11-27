@@ -81,3 +81,15 @@ end with `_Tabs` indent with tabs. The oracle's `format` prints all of them as t
 - .NET's `string.Trim()` trims Unicode whitespace: `doc::dotnet_trim`. `StringReader.ReadLine` splits at `\r\n`, `\r`
   and `\n`: `doc::read_lines`.
 - No regexes, and no allocations that can be avoided: tidy formats a file in about the time it takes to read it.
+
+## Speed
+
+Where a hot path departs from CSharpier's code, it prints the same, and says why where it does:
+
+- `doc.rs` compiles the doc as `PropagateBreaks` walks it, and `DocPrinter` and `DocFitter` walk the compiled ops
+  (above). A group with no lines, `IfBreak`s, ids or comments in it prints the same in any mode, so it is printed
+  in place, without measuring it.
+- Texts of an ASCII file are measured by their length: the printers add only ASCII.
+- A token with only whitespace and line breaks around it prints as its text, without the printers of its trivia,
+  which print nothing for those.
+- Nodes are checked for `csharpier-ignore` comments only if the text has one.

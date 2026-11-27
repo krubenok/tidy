@@ -52,13 +52,16 @@ fn print_impl<'a, T: Typed<'a> + Into<Node<'a>> + 'a>(
     let member = list.get(x);
     let member_node: Node<'a> = member.into();
     let leading_trivia = member_node.leading_trivia();
-    if token::has_leading_comment_matching(leading_trivia, csharpier_ignore::is_ignore_end) {
+    if c.ignores
+      && token::has_leading_comment_matching(leading_trivia, csharpier_ignore::is_ignore_end)
+    {
       docs.push(Doc::Text(d.str(dotnet_trim(unformatted_code.as_deref().unwrap_or_default()))));
       if let Some(code) = &mut unformatted_code {
         code.clear();
       }
       print_unformatted = false;
-    } else if token::has_leading_comment_matching(leading_trivia, csharpier_ignore::is_ignore_start)
+    } else if c.ignores
+      && token::has_leading_comment_matching(leading_trivia, csharpier_ignore::is_ignore_start)
     {
       if !print_unformatted && x > 0 {
         docs.push(Doc::HARD_LINE);

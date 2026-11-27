@@ -6,7 +6,7 @@
 
 use bumpalo::Bump;
 use bumpalo::collections::Vec as BumpVec;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use std::cell::{Cell, RefCell};
 
 /// A line, CSharpier's `LineDoc` and its kinds.
@@ -176,6 +176,8 @@ impl<'a> Concat<'a> {
 pub struct Group<'a> {
   pub contents: Cell<Doc<'a>>,
   pub broken: Cell<bool>,
+  /// Whether `propagate_breaks` has been through it: CSharpier's `alreadyVisitedSet`.
+  pub visited: Cell<bool>,
   pub id: Option<&'a str>,
   /// A conditional group's options; its contents are the first.
   pub options: Option<&'a [Doc<'a>]>,
@@ -272,6 +274,7 @@ impl<'a> Docs<'a> {
     Doc::Group(self.bump.alloc(Group {
       contents: Cell::new(contents),
       broken: Cell::new(false),
+      visited: Cell::new(false),
       id,
       options: None,
     }))
@@ -286,6 +289,7 @@ impl<'a> Docs<'a> {
     Doc::Group(self.bump.alloc(Group {
       contents: Cell::new(options[0]),
       broken: Cell::new(false),
+      visited: Cell::new(false),
       id: None,
       options: Some(options),
     }))
@@ -520,7 +524,6 @@ pub fn propagate_breaks<'a>(document: Doc<'a>) {
     Exit,
   }
 
-  let mut visited: FxHashSet<*const Group<'a>> = FxHashSet::default();
   let mut groups: Vec<&'a Group<'a>> = Vec::new();
   let mut force_flat = 0;
   let mut can_skip_break = false;
@@ -559,7 +562,7 @@ pub fn propagate_breaks<'a>(document: Doc<'a>) {
       Doc::Group(group) => {
         can_skip_break = true;
         groups.push(group);
-        visited.insert(group as *const _)
+        !group.visited.replace(true)
       }
       Doc::Line(line) if line.is_hard() => {
         if force_flat == 0 || line == Line::Literal {
@@ -614,7 +617,9 @@ pub fn propagate_breaks<'a>(document: Doc<'a>) {
           {
             items[at] = Doc::Text(if line == Line::Soft { "" } else { " " });
           }
-          stack.push(Item::Doc(items[at]));
+          if !items[at].is_null() {
+            stack.push(Item::Doc(items[at]));
+          }
         }
       }
       Doc::IfBreak(if_break) => {
@@ -754,7 +759,7 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, output: &mut String)
 
 struct Printer<'a, 'o, 'e> {
   remaining: Vec<Command<'a>>,
-  group_modes: FxHashMap<&'a str, Mode>,
+  group_modes: FxHashMap<usize, Mode>,
   current_width: isize,
   output: &'o mut String,
   should_remeasure: bool,
@@ -798,8 +803,11 @@ impl<'a> Printer<'a, '_, '_> {
       Doc::Text(text) | Doc::Directive(text) => self.process_string(text, indent),
       Doc::Concat(concat) => {
         let items = concat.items.borrow();
+        // Nothing prints for `Doc.Null` and empty strings.
         for doc in items.iter().rev() {
-          self.push(*doc, mode, indent);
+          if !matches!(doc, Doc::Null | Doc::Text("")) {
+            self.push(*doc, mode, indent);
+          }
         }
       }
       Doc::Line(line) => self.process_line(line, mode, indent),
@@ -813,11 +821,9 @@ impl<'a> Printer<'a, '_, '_> {
         self.new_line_next_string_value = false;
       }
       Doc::IfBreak(if_break) => {
+        // CSharpier throws when an `IfBreak` comes before the group it targets; this can't.
         let group_mode = match if_break.id {
-          Some(id) => *self
-            .group_modes
-            .get(id)
-            .expect("You cannot use an ifBreak before the group it targets."),
+          Some(id) => self.group_modes.get(&(id.as_ptr() as usize)).copied().unwrap_or(mode),
           None => mode,
         };
         let contents =
@@ -850,8 +856,7 @@ impl<'a> Printer<'a, '_, '_> {
       Doc::ForceFlat(contents) => self.push(contents.get(), Mode::ForceFlat, indent),
       Doc::Region(text, is_end) => {
         let at = if is_end { self.region_indents.pop().unwrap_or(indent) } else { indent };
-        let value = self.indents.list[at as usize].value.clone();
-        self.output.push_str(&value);
+        self.output.push_str(&self.indents.list[at as usize].value);
         if !is_end {
           self.region_indents.push(indent);
         }
@@ -874,15 +879,13 @@ impl<'a> Printer<'a, '_, '_> {
     }
     while let Some(line) = lines.next() {
       if kind == CommentType::SingleLine {
-        let value = self.indents.list[indent as usize].value.clone();
-        self.output.push_str(&value);
+        self.output.push_str(&self.indents.list[indent as usize].value);
       } else {
         let mut spaces = leading_indentation(line, size) as isize + shift;
         if self.options.use_tabs {
           let indent_length = leading_indentation(self.indent_value(indent), size) as isize;
           if spaces >= indent_length {
-            let value = self.indents.list[indent as usize].value.clone();
-            self.output.push_str(&value);
+            self.output.push_str(&self.indents.list[indent as usize].value);
             spaces -= indent_length;
           }
           while spaces > 0 && spaces >= size as isize {
@@ -912,8 +915,7 @@ impl<'a> Printer<'a, '_, '_> {
     if self.new_line_next_string_value {
       trim_trailing_whitespace(self.output);
       self.output.push_str(self.options.end_of_line);
-      let value = self.indents.list[indent as usize].value.clone();
-      self.output.push_str(&value);
+      self.output.push_str(&self.indents.list[indent as usize].value);
       self.current_width = self.indent_length(indent) as isize;
       self.new_line_next_string_value = false;
     }
@@ -947,8 +949,7 @@ impl<'a> Printer<'a, '_, '_> {
           trim_trailing_whitespace(self.output);
         }
         self.output.push_str(self.options.end_of_line);
-        let value = self.indents.list[indent as usize].value.clone();
-        self.output.push_str(&value);
+        self.output.push_str(&self.indents.list[indent as usize].value);
         self.current_width = self.indent_length(indent) as isize;
       }
       if self.skip_next_new_line {
@@ -989,7 +990,7 @@ impl<'a> Printer<'a, '_, '_> {
     }
     if let Some(id) = group.id {
       let mode = self.remaining.last().unwrap().mode;
-      self.group_modes.insert(id, mode);
+      self.group_modes.insert(id.as_ptr() as usize, mode);
     }
   }
 
@@ -1031,7 +1032,9 @@ impl<'a> Printer<'a, '_, '_> {
         Doc::Concat(concat) => {
           let items = concat.items.borrow();
           for doc in items.iter().rev() {
-            scratch.push(Command { indent, mode, doc: *doc });
+            if !doc.is_null() {
+              scratch.push(Command { indent, mode, doc: *doc });
+            }
           }
         }
         Doc::Line(line) => {
@@ -1058,7 +1061,7 @@ impl<'a> Printer<'a, '_, '_> {
           };
           scratch.push(Command { indent, mode: group_mode, doc: contents });
           if let Some(id) = group.id {
-            self.group_modes.insert(id, group_mode);
+            self.group_modes.insert(id.as_ptr() as usize, group_mode);
           }
         }
         Doc::Indent(contents) => {
@@ -1066,10 +1069,11 @@ impl<'a> Printer<'a, '_, '_> {
           scratch.push(Command { indent, mode, doc: contents.get() });
         }
         Doc::IfBreak(if_break) => {
-          let if_break_mode = match if_break.id.and_then(|id| self.group_modes.get(id)) {
-            Some(mode) => *mode,
-            None => mode,
-          };
+          let if_break_mode =
+            match if_break.id.and_then(|id| self.group_modes.get(&(id.as_ptr() as usize))) {
+              Some(mode) => *mode,
+              None => mode,
+            };
           let contents = if if_break_mode == Mode::Break {
             if_break.break_contents
           } else {

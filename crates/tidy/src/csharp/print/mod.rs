@@ -33,8 +33,32 @@ pub(crate) fn print(
   options: &PrintOptions<'_>,
   output: &mut String,
 ) -> Result<(), Error> {
-  let bump = Bump::new();
-  let mut context = Context::new(Docs::new(&bump), options.end_of_line);
+  ARENA.with(|arena| {
+    let mut bump = arena.take();
+    bump.reset();
+    let result = print_in(&bump, tree, options, output);
+    // Keeps the arena for the next file, unless a huge file made it huge.
+    if bump.allocated_bytes() <= ARENA_LIMIT {
+      arena.set(bump);
+    }
+    result
+  })
+}
+
+/// The largest arena that a thread keeps between files.
+const ARENA_LIMIT: usize = 64 << 20;
+
+thread_local! {
+  static ARENA: std::cell::Cell<Bump> = std::cell::Cell::new(Bump::new());
+}
+
+fn print_in(
+  bump: &Bump,
+  tree: &Tree,
+  options: &PrintOptions<'_>,
+  output: &mut String,
+) -> Result<(), Error> {
+  let mut context = Context::new(Docs::new(bump), options.end_of_line);
   let document = node::print(tree.root(), &mut context);
   if context.state.too_deep {
     return Err(Error::TooDeep);
@@ -42,7 +66,6 @@ pub(crate) fn print(
   doc::print(document, options, output);
   Ok(())
 }
-
 /// The doc of `tree`, as CSharpier's `DocSerializer` writes it.
 #[cfg(tidy_bench)]
 pub(crate) fn serialize(tree: &Tree) -> String {
@@ -88,13 +111,35 @@ impl<'a> Context<'a> {
   pub fn group_for(&mut self, value: &'static str) -> &'a str {
     let number = self.group_numbers.entry(value).or_default();
     *number += 1;
-    bumpalo::format!(in self.d.bump, "{} #{}", value, number).into_bump_str()
+    let number = *number;
+    self.numbered(value, " #", number)
+  }
+
+  /// `prefix`, `infix` and `number`, in the arena.
+  fn numbered(&self, prefix: &str, infix: &str, number: u32) -> &'a str {
+    let mut digits = [0u8; 10];
+    let mut at = digits.len();
+    let mut rest = number;
+    loop {
+      at -= 1;
+      digits[at] = b'0' + (rest % 10) as u8;
+      rest /= 10;
+      if rest == 0 {
+        break;
+      }
+    }
+    let mut text =
+      bumpalo::collections::String::with_capacity_in(prefix.len() + infix.len() + 10, self.d.bump);
+    text.push_str(prefix);
+    text.push_str(infix);
+    text.extend(digits[at..].iter().map(|it| *it as char));
+    text.into_bump_str()
   }
 
   /// `Doc.NextGroupId()`, after `prefix`.
   pub fn next_group_id(&mut self, prefix: &str) -> &'a str {
     self.next_group += 1;
-    bumpalo::format!(in self.d.bump, "{}Group_{}", prefix, self.next_group).into_bump_str()
+    self.numbered(prefix, "Group_", self.next_group)
   }
 }
 

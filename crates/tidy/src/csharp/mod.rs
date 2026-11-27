@@ -127,12 +127,16 @@ pub mod bench {
     Ok(tree.dump())
   }
 
-  /// Parses `text`, for the parse bench.
+  /// Parses `text`, for the parse bench, into a tree whose buffers are reused, as `Formatter` reuses them.
   pub fn parse(text: &str) -> bool {
-    let mut tree = Tree::default();
-    let parsed = parse::parse(text, &[], &mut tree).is_ok();
-    std::hint::black_box(&tree);
-    parsed
+    thread_local! {
+      static TREE: std::cell::RefCell<Tree> = std::cell::RefCell::default();
+    }
+    TREE.with_borrow_mut(|tree| {
+      let parsed = parse::parse(text, &[], tree).is_ok();
+      std::hint::black_box(&*tree);
+      parsed
+    })
   }
 
   /// Prints a tree in the text form once, without the passes for preprocessor symbols: what CSharpier prints for

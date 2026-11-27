@@ -86,10 +86,19 @@ end with `_Tabs` indent with tabs. The oracle's `format` prints all of them as t
 
 Where a hot path departs from CSharpier's code, it prints the same, and says why where it does:
 
-- `doc.rs` compiles the doc as `PropagateBreaks` walks it, and `DocPrinter` and `DocFitter` walk the compiled ops
-  (above). A group with no lines, `IfBreak`s, ids or comments in it prints the same in any mode, so it is printed
-  in place, without measuring it.
+- `doc.rs` compiles the doc as `PropagateBreaks` walks it (recursively, with an explicit stack fallback past depth
+  256), and `DocPrinter` and `DocFitter` walk the compiled ops (above). Adjacent texts are coalesced into a single
+  contiguous buffer (`Compiled::text_buf`) so each run prints with one `push_str`, keeping a leading standalone `" "`
+  isolated to preserve `skip_next_new_line` semantics. A group with no lines, `IfBreak`s, ids or comments in it
+  prints the same in any mode, so it is printed in place, without measuring it.
+- Group ids are dense `u32` integers (`GroupId`) instead of formatted strings; CSharpier's `"Prefix #N"` / `"Group_N"`
+  names are only materialized in `print::serialize` (`#[cfg(tidy_bench)]`).
 - Texts of an ASCII file are measured by their length: the printers add only ASCII.
-- A token with only whitespace and line breaks around it prints as its text, without the printers of its trivia,
-  which print nothing for those.
+- The lexer precomputes per-token trivia and special-text flags in `TokenData`'s padding byte (`token_flags`), so
+  `token::print`, `print_with_suffix`, and trivia printers take an O(1) fast path when a token has only whitespace
+  and line breaks around it.
+- `invocation_expression::print_member_chain` fast-paths non-chained `a.b` and simple `foo(x)` calls without
+  allocating intermediate chain vectors.
+- `Tree::has_directives` records during lexing whether any directive trivia was seen, so preprocessor symbol
+  collection and `Node::contains_directives` skip full trivia scans on directive-free files.
 - Nodes are checked for `csharpier-ignore` comments only if the text has one.

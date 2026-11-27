@@ -66,12 +66,19 @@ fn print_in(
   doc::print(document, options, output);
   Ok(())
 }
-/// The doc of `tree`, as CSharpier's `DocSerializer` writes it.
+/// The doc of `tree`, as CSharpier's `DocSerializer` writes it for `IncludeDocTree`: after printing, which turns the
+/// lines in `ForceFlat` into spaces.
 #[cfg(tidy_bench)]
 pub(crate) fn serialize(tree: &Tree) -> String {
   let bump = Bump::new();
-  let mut context = Context::new(Docs::new(&bump), "\n");
+  let text = tree.text();
+  let line_ending = match text.find('\n') {
+    Some(at) if text[..at].ends_with('\r') => "\r\n",
+    _ => "\n",
+  };
+  let mut context = Context::new(Docs::new(&bump), line_ending);
   let document = node::print(tree.root(), &mut context);
+  doc::propagate_breaks(document);
   doc::serialize(document)
 }
 

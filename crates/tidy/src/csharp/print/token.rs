@@ -524,3 +524,25 @@ pub(crate) fn has_leading_comment_matching(
     .iter()
     .any(|it| it.kind() == SyntaxKind::SingleLineCommentTrivia && pattern(it.text()))
 }
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn splits_lines_as_dotnet_does() {
+    let lines: Vec<&str> = split_lines("a\r\nb\rc\n").collect();
+    assert_eq!(lines, ["a", "b", "c", ""]);
+    assert_eq!(split_lines("").collect::<Vec<_>>(), [""]);
+  }
+
+  #[test]
+  fn takes_the_value_of_raw_strings() {
+    let text = "\"\"\"\n    a\n      b\n\n      \n    \"\"\"";
+    let lines: Vec<&str> = raw_string_value_lines(text).collect();
+    // Whitespace past the indentation stays, as Roslyn's `ValueText` keeps it.
+    assert_eq!(lines, ["a", "  b", "", "  "]);
+    let lines: Vec<&str> = raw_string_value_lines("\"\"\"\r\n\tx\r\n\t\"\"\"").collect();
+    assert_eq!(lines, ["x"]);
+  }
+}

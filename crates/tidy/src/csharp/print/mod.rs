@@ -63,7 +63,8 @@ fn print_in(
   if context.state.too_deep {
     return Err(Error::TooDeep);
   }
-  doc::print(document, options, output);
+  // Texts come from the text and the printers, which are ASCII.
+  doc::print(document, options, tree.text().is_ascii(), output);
   Ok(())
 }
 /// The doc of `tree`, as CSharpier's `DocSerializer` writes it for `IncludeDocTree`: after printing, which turns the

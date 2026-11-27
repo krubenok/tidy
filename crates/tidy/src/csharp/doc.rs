@@ -557,6 +557,11 @@ enum Op {
     id: u32,
     broken: bool,
   },
+  /// A group without lines, `IfBreak`s, ids or comments: it prints the same in any mode, and its contents are
+  /// walked in place. All it does is `shouldRemeasure = false`, as `ProcessGroup` does whatever it chooses.
+  Plain {
+    len: u32,
+  },
   /// A conditional group, whose contents are a `Part` for each of its options, in any order: where each is, and its
   /// contents, are in `Compiled::parts` from `parts` on.
   Conditional {
@@ -597,6 +602,7 @@ impl Op {
   fn len(self) -> u32 {
     match self {
       Op::Group { len, .. }
+      | Op::Plain { len }
       | Op::Conditional { len, .. }
       | Op::Part { len }
       | Op::Indent { len }
@@ -610,6 +616,7 @@ impl Op {
   fn set_len(&mut self, new: u32) {
     match self {
       Op::Group { len, .. }
+      | Op::Plain { len }
       | Op::Conditional { len, .. }
       | Op::Part { len }
       | Op::Indent { len }
@@ -646,14 +653,18 @@ struct Compiled<'a> {
   parts: Vec<u32>,
   /// Group ids, numbered.
   ids: FxHashMap<usize, u32>,
+  /// How many ops have been made that a group's mode changes: what makes a group not `Plain`.
+  effects: u32,
+  /// Whether every text is ASCII, so its width is its length.
+  ascii: bool,
 }
 
 enum Frame<'a> {
   Doc(Doc<'a>),
   /// The items of a concat from this one on.
   Items(&'a Concat<'a>, u32),
-  /// `OnExit` of the group whose op is at this index.
-  ExitGroup(u32),
+  /// `OnExit` of the group whose op is at this index, and `Compiled::effects` when it was entered.
+  ExitGroup(u32, u32),
   /// `OnExit` of a `ForceFlat`.
   ExitForceFlat(u32),
   /// Ends the container at this index.
@@ -698,6 +709,7 @@ impl<'a> Compiled<'a> {
     self.texts.clear();
     self.parts.clear();
     self.ids.clear();
+    self.effects = 0;
   }
 
   fn id(&mut self, id: Option<&str>) -> u32 {
@@ -722,7 +734,7 @@ impl<'a> Compiled<'a> {
     let len = text.len() as u32;
     let trailing = text.bytes().rev().take_while(|it| matches!(it, b' ' | b'\t')).count() as u32;
     let blank = trailing as usize == text.len();
-    let width = width(text) as u32;
+    let width = if self.ascii { len } else { width(text) as u32 };
     self.texts.push(text);
     if run_open {
       let run = self.runs.last_mut().unwrap();
@@ -740,6 +752,9 @@ impl<'a> Compiled<'a> {
 
   /// The op of a leaf doc, which isn't a text, a concat or a container.
   fn leaf(&mut self, doc: Doc<'a>) {
+    if matches!(doc, Doc::Line(_) | Doc::LeadingComment(..) | Doc::TrailingComment(..)) {
+      self.effects += 1;
+    }
     let op = match doc {
       Doc::Line(line) => Op::Line(line),
       Doc::Trim => Op::Trim,
@@ -812,6 +827,7 @@ impl<'a> Compiled<'a> {
           }
         }
         self.push(Op::Line(line));
+        self.effects += 1;
         *run_open = false;
       }
       Doc::Trim
@@ -889,7 +905,7 @@ impl<'a> Compiled<'a> {
           next = self.propagate_items(&mut state, concat, at, stack, &mut run_open);
           continue;
         }
-        Frame::ExitGroup(at) => {
+        Frame::ExitGroup(at, effects) => {
           state.can_skip_break = false;
           let group = state.groups.pop().unwrap();
           let is_broken = group.broken.get();
@@ -897,10 +913,13 @@ impl<'a> Compiled<'a> {
             state.break_parent();
           }
           self.close(at);
-          if let Op::Group { broken, .. } | Op::Conditional { broken, .. } =
-            &mut self.ops[at as usize]
-          {
-            *broken = is_broken;
+          let op = &mut self.ops[at as usize];
+          match op {
+            Op::Group { id: NONE, len, .. } if self.effects == effects => {
+              *op = Op::Plain { len: *len }
+            }
+            Op::Group { broken, .. } | Op::Conditional { broken, .. } => *broken = is_broken,
+            _ => {}
           }
           run_open = false;
           continue;
@@ -936,9 +955,7 @@ impl<'a> Compiled<'a> {
           continue;
         }
       };
-      if self.propagate_leaf(&mut state, doc, &mut run_open) {
-        continue;
-      }
+      // Containers first, so each doc is matched once.
       match doc {
         Doc::Concat(concat) => {
           if state.force_flat > 0 {
@@ -967,23 +984,30 @@ impl<'a> Compiled<'a> {
             if group.broken.get() {
               state.break_parent();
             }
+            if !matches!(self.ops[compiled as usize], Op::Plain { .. }) {
+              self.effects += 1;
+            }
             self.push(Op::Ref(compiled));
           } else {
             let contents = group.contents.get();
             match group.options {
               None => {
                 let id = self.id(group.id);
+                if id != NONE {
+                  self.effects += 1;
+                }
                 let at = self.push(Op::Group { len: 0, id, broken: false });
                 group.compiled.set(at);
-                stack.push(Frame::ExitGroup(at));
+                stack.push(Frame::ExitGroup(at, self.effects));
                 next = Some(contents);
               }
               Some(options) => {
                 exact &= options[0] == contents;
+                self.effects += 1;
                 let parts = self.reserve_parts(options.len());
                 let at = self.push(Op::Conditional { len: 0, parts, broken: false });
                 group.compiled.set(at);
-                stack.push(Frame::ExitGroup(at));
+                stack.push(Frame::ExitGroup(at, self.effects));
                 // Pushed in order, so the last is walked first, as in CSharpier.
                 for option in 0..options.len() as u32 {
                   stack.push(Frame::Part(group, option, parts + 2 + option));
@@ -1005,6 +1029,7 @@ impl<'a> Compiled<'a> {
         }
         Doc::IfBreak(if_break) => {
           let id = self.id(if_break.id);
+          self.effects += 1;
           let at = self.push(Op::IfBreak { len: 0, flat: 0, id });
           stack.push(Frame::Close(at));
           stack.push(Frame::Doc(if_break.flat_contents));
@@ -1017,7 +1042,10 @@ impl<'a> Compiled<'a> {
           exact &= self.compile(contents.get(), stack, false);
           self.close(at);
         }
-        _ => unreachable!(),
+        _ => {
+          self.propagate_leaf(&mut state, doc, &mut run_open);
+          continue;
+        }
       }
       run_open = false;
     }
@@ -1034,7 +1062,7 @@ impl<'a> Compiled<'a> {
     while stack.len() > base {
       let doc = match stack.pop().unwrap() {
         Frame::Doc(doc) => doc,
-        Frame::ExitGroup(at) | Frame::ExitForceFlat(at) | Frame::Close(at) => {
+        Frame::ExitGroup(at, _) | Frame::ExitForceFlat(at) | Frame::Close(at) => {
           self.close(at);
           run_open = false;
           continue;
@@ -1158,6 +1186,7 @@ impl<'a> Compiled<'a> {
   fn op(&self, at: u32) -> (u32, Op, u32) {
     match self.ops[at as usize] {
       Op::Ref(target) => (target, self.ops[target as usize], 1),
+      op @ Op::Plain { .. } => (at, op, 1),
       op => (at, op, op.len()),
     }
   }
@@ -1269,8 +1298,9 @@ fn recycle<T, U>(mut list: Vec<T>) -> Vec<U> {
   list.into_iter().map(|_| unreachable!()).collect()
 }
 
-/// `DocPrinter.Print`: propagates breaks, then prints `document`.
-pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, output: &mut String) {
+/// `DocPrinter.Print`: propagates breaks, then prints `document`. `ascii` if all its texts are, which saves
+/// measuring them.
+pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, ascii: bool, output: &mut String) {
   let mut buffers = BUFFERS.take();
   let old = std::mem::take(&mut buffers.compiled);
   let mut compiled = Compiled {
@@ -1279,8 +1309,11 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, output: &mut String)
     texts: recycle(old.texts),
     parts: old.parts,
     ids: old.ids,
+    effects: 0,
+    ascii: false,
   };
   compiled.clear();
+  compiled.ascii = ascii;
   let mut frames = recycle(buffers.frames);
   let mut groups = recycle(buffers.groups);
   if !compiled.propagate_breaks(document, &mut frames, &mut groups) {
@@ -1346,6 +1379,8 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, output: &mut String)
     texts: recycle(compiled.texts),
     parts: compiled.parts,
     ids: compiled.ids,
+    effects: 0,
+    ascii: false,
   };
   BUFFERS.set(buffers);
 }
@@ -1398,9 +1433,11 @@ impl Printer<'_, '_, '_> {
     let code = self.code;
     while start < end {
       let (at, op, step) = code.op(start);
+      let in_place = at == start;
       start += step;
       match op {
         Op::Text(run) => self.process_run(code.runs[run as usize], indent),
+        Op::Plain { .. } if in_place => self.should_remeasure = false,
         Op::Directive(text) => self.process_string(code.texts[text as usize], indent),
         Op::Line(line) => self.process_line(line, mode, indent),
         Op::Trim => {
@@ -1458,6 +1495,10 @@ impl Printer<'_, '_, '_> {
             }
             Op::ForceFlat { .. } => self.push(code.contents(at), Mode::ForceFlat, indent),
             Op::AlwaysFits { .. } | Op::Part { .. } => self.push(code.contents(at), mode, indent),
+            Op::Plain { .. } => {
+              self.should_remeasure = false;
+              self.push(code.contents(at), mode, indent);
+            }
             _ => unreachable!(),
           }
           return;
@@ -1635,7 +1676,13 @@ impl Printer<'_, '_, '_> {
         match scratch.last_mut() {
           Some(top) if top.start < top.end => {
             let (at, op, step) = code.op(top.start);
+            let in_place = at == top.start;
             top.start += step;
+            if let Op::Plain { .. } = op
+              && in_place
+            {
+              continue;
+            }
             break (at, op, top.mode);
           }
           Some(_) => {
@@ -1699,7 +1746,7 @@ impl Printer<'_, '_, '_> {
           let (start, end) = code.part(part);
           scratch.push(Command { start, end, indent: 0, mode: group_mode });
         }
-        Op::Indent { .. } | Op::Part { .. } => {
+        Op::Indent { .. } | Op::Part { .. } | Op::Plain { .. } => {
           let (start, end) = code.contents(at);
           scratch.push(Command { start, end, indent: 0, mode });
         }
@@ -1913,7 +1960,7 @@ mod tests {
       end_of_line: "\n",
       trim_initial_lines: true,
     };
-    print(doc, &options, &mut out);
+    print(doc, &options, false, &mut out);
     out
   }
 

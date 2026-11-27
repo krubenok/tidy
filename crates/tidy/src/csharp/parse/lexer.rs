@@ -1,0 +1,788 @@
+//! Roslyn's `Lexer`, for the whole text at once: the tokens of the text, with their trivia in the tree, and the
+//! directives' structures in a tree of their own.
+//!
+//! An interpolated string is one token, as in Roslyn, whose parts come after the tokens of the text: its start, its
+//! texts, its interpolations, each with the tokens of its expression and a token of kind `EndOfFileToken` that ends
+//! them, and its end. Raw strings are checked as Roslyn's parser checks them.
+
+use super::Fail;
+use super::unicode;
+use crate::csharp::syntax::TriviaData;
+use crate::csharp::syntax::{NONE, SyntaxKind};
+
+/// A token as the lexer reads it: its leading trivia are `trivia[leading..trailing]`, its trailing trivia
+/// `trivia[trailing..end]`.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Lexed {
+  pub(super) kind: SyntaxKind,
+  /// The keyword an identifier can be, or its kind.
+  pub(super) contextual: SyntaxKind,
+  pub(super) start: u32,
+  pub(super) len: u32,
+  pub(super) leading: u32,
+  pub(super) trailing: u32,
+  pub(super) end: u32,
+  /// Where the parts of an interpolated string start, in the lexer's tokens.
+  pub(super) parts: u32,
+}
+
+pub(super) type LResult<T> = Result<T, Fail>;
+
+/// The kinds of interpolated and raw strings: Roslyn's `InterpolatedStringKind`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum StringKind {
+  Normal,
+  Verbatim,
+  SingleLineRaw,
+  MultiLineRaw,
+}
+
+/// The braces and colon of an interpolation, as offsets in the text.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Hole {
+  pub(super) open: (u32, u32),
+  pub(super) colon: Option<u32>,
+  pub(super) close: (u32, u32),
+}
+
+pub(super) struct Lexer<'t> {
+  pub(super) text: &'t str,
+  pub(super) bytes: &'t [u8],
+  pub(super) pos: usize,
+  /// Where the text ends for the lexer: the end of an interpolation's expression, or of the text.
+  pub(super) limit: usize,
+  /// Where it starts: the start of an interpolation's expression, or of the text.
+  floor: usize,
+  pub(super) trivia: &'t mut Vec<TriviaData>,
+  /// Whether directives are trivia: not in interpolations.
+  directives: bool,
+  pub(super) dirs: super::directive::Directives<'t>,
+  /// The tokens of the text, then the parts of interpolated strings.
+  pub(super) tokens: Vec<Lexed>,
+  parts: Vec<Lexed>,
+  pool: Vec<Vec<Lexed>>,
+  holes: Vec<Hole>,
+  /// A buffer for the digits of numbers.
+  pub(super) scratch: String,
+  /// The end part of the last interpolated string read.
+  string_end: usize,
+  /// Where the stack was when the lexer began.
+  stack: usize,
+}
+
+/// The bytes that may start trivia: whitespace, line breaks, comments, directives, conflict markers, and characters
+/// above ASCII, which may be whitespace or line breaks.
+static MAY_START_TRIVIA: [bool; 256] = {
+  let mut table = [false; 256];
+  let mut byte = 0x80;
+  while byte < 256 {
+    table[byte] = true;
+    byte += 1;
+  }
+  let starts = *b" \t\x0B\x0C\x1A\r\n/#@|=<";
+  let mut at = 0;
+  while at < starts.len() {
+    table[starts[at] as usize] = true;
+    at += 1;
+  }
+  table
+};
+
+/// Roslyn's `SyntaxFacts.IsWhitespace`, for a character above ASCII.
+fn is_unicode_whitespace(char: char) -> bool {
+  matches!(char, '\u{A0}' | '\u{FEFF}') || unicode::flags(char) & unicode::SPACE != 0
+}
+
+impl<'t> Lexer<'t> {
+  pub(super) fn new(
+    text: &'t str,
+    symbols: &'t [&'t str],
+    trivia: &'t mut Vec<TriviaData>,
+  ) -> Self {
+    Lexer {
+      text,
+      bytes: text.as_bytes(),
+      pos: 0,
+      limit: text.len(),
+      floor: 0,
+      trivia,
+      directives: true,
+      dirs: super::directive::Directives::new(symbols),
+      tokens: Vec::new(),
+      parts: Vec::new(),
+      pool: Vec::new(),
+      holes: Vec::new(),
+      scratch: String::new(),
+      string_end: 0,
+      stack: super::parser::stack_position(),
+    }
+  }
+
+  /// Lexes the whole text. The tokens of interpolated strings' parts follow the text's, which end with
+  /// `EndOfFileToken`.
+  pub(super) fn run(&mut self) -> LResult<()> {
+    let mut out = std::mem::take(&mut self.tokens);
+    loop {
+      let token = self.lex_token(&mut out)?;
+      if token == SyntaxKind::EndOfFileToken {
+        break;
+      }
+    }
+    let offset = out.len() as u32;
+    for token in out.iter_mut() {
+      if token.kind == SyntaxKind::InterpolatedStringToken {
+        token.parts += offset;
+      }
+    }
+    for mut part in self.parts.drain(..) {
+      if part.kind == SyntaxKind::InterpolatedStringToken {
+        part.parts += offset;
+      }
+      out.push(part);
+    }
+    self.tokens = out;
+    Ok(())
+  }
+
+  /// Fails if the lexer, in strings in interpolations or in a directive's parentheses, has used too much of the
+  /// stack.
+  pub(super) fn check_stack(&self, at: usize) -> LResult<()> {
+    if self.stack.abs_diff(super::parser::stack_position()) > super::parser::STACK_BUDGET {
+      return self.fail(at, super::TOO_DEEP);
+    }
+    Ok(())
+  }
+
+  pub(super) fn fail<T>(&self, at: usize, message: &'static str) -> LResult<T> {
+    Err(Fail { at: at as u32, message })
+  }
+
+  // ───────────────────────────── characters ─────────────────────────────
+
+  #[inline]
+  pub(super) fn peek(&self, n: usize) -> u8 {
+    let at = self.pos + n;
+    if at < self.limit { self.bytes[at] } else { 0 }
+  }
+
+  #[inline]
+  pub(super) fn at_end(&self) -> bool {
+    self.pos >= self.limit
+  }
+
+  /// Whether trivia may start at the position: false for most tokens' trailing trivia.
+  #[inline]
+  fn may_start_trivia(&self) -> bool {
+    self.pos < self.limit && MAY_START_TRIVIA[self.bytes[self.pos] as usize]
+  }
+
+  /// The character at `at`, and its length in bytes.
+  #[inline]
+  pub(super) fn char_at(&self, at: usize) -> (char, usize) {
+    if at >= self.limit {
+      return ('\0', 0);
+    }
+    let byte = self.bytes[at];
+    if byte < 0x80 {
+      return (byte as char, 1);
+    }
+    let char = self.text[at..].chars().next().unwrap_or('\0');
+    (char, char.len_utf8())
+  }
+
+  /// The length of the line break at `at`: Roslyn's `SyntaxFacts.IsNewLine`, with `\r\n` as one.
+  #[inline]
+  pub(super) fn newline_at(&self, at: usize) -> usize {
+    if at >= self.limit {
+      return 0;
+    }
+    match self.bytes[at] {
+      b'\r' => {
+        if at + 1 < self.limit && self.bytes[at + 1] == b'\n' {
+          2
+        } else {
+          1
+        }
+      }
+      b'\n' => 1,
+      0xC2 if at + 1 < self.limit && self.bytes[at + 1] == 0x85 => 2,
+      0xE2
+        if at + 2 < self.limit
+          && self.bytes[at + 1] == 0x80
+          && matches!(self.bytes[at + 2], 0xA8 | 0xA9) =>
+      {
+        3
+      }
+      _ => 0,
+    }
+  }
+
+  /// Whether the character at `at` is a line break: Roslyn's `SyntaxFacts.IsNewLine`.
+  pub(super) fn is_newline(&self, at: usize) -> bool {
+    self.newline_at(at) > 0
+  }
+
+  /// The length of the whitespace character at `at`, or 0: Roslyn's `SyntaxFacts.IsWhitespace`.
+  #[inline]
+  pub(super) fn whitespace_at(&self, at: usize) -> usize {
+    if at >= self.limit {
+      return 0;
+    }
+    match self.bytes[at] {
+      b' ' | b'\t' | 0x0B | 0x0C | 0x1A => 1,
+      byte if byte >= 0x80 => {
+        let (char, len) = self.char_at(at);
+        if is_unicode_whitespace(char) { len } else { 0 }
+      }
+      _ => 0,
+    }
+  }
+
+  pub(super) fn skip_whitespace(&mut self) {
+    let bytes = &self.bytes[..self.limit];
+    let mut pos = self.pos;
+    loop {
+      while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t') {
+        pos += 1;
+      }
+      let len = self.whitespace_at(pos);
+      if len == 0 {
+        break;
+      }
+      pos += len;
+    }
+    self.pos = pos;
+  }
+
+  pub(super) fn add_trivia(&mut self, kind: SyntaxKind, start: usize, structure: u32) {
+    self.trivia.push(TriviaData {
+      kind,
+      start: start as u32,
+      len: (self.pos - start) as u32,
+      structure,
+    });
+  }
+
+  // ───────────────────────────── trivia ─────────────────────────────
+
+  /// Roslyn's `LexSyntaxTrivia`.
+  fn lex_trivia(&mut self, following: bool, trailing: bool) -> LResult<()> {
+    let mut only_whitespace_on_line = !trailing;
+    loop {
+      let start = self.pos;
+      let mut byte = self.peek(0);
+      if self.at_end() || !MAY_START_TRIVIA[byte as usize] {
+        return Ok(());
+      }
+      if byte >= 0x80 {
+        if self.whitespace_at(start) > 0 {
+          byte = b' ';
+        } else if self.is_newline(start) {
+          byte = b'\n';
+        }
+      }
+      match byte {
+        b' ' | b'\t' | 0x0B | 0x0C | 0x1A => {
+          self.skip_whitespace();
+          self.add_trivia(SyntaxKind::WhitespaceTrivia, start, NONE);
+        }
+        b'/' => match self.peek(1) {
+          b'/' => {
+            if self.peek(2) == b'/' && self.peek(3) != b'/' {
+              if trailing {
+                return Ok(());
+              }
+              self.lex_single_line_doc_comment();
+              self.add_trivia(SyntaxKind::SingleLineDocumentationCommentTrivia, start, NONE);
+            } else {
+              self.skip_to_end_of_line();
+              self.add_trivia(SyntaxKind::SingleLineCommentTrivia, start, NONE);
+              only_whitespace_on_line = false;
+            }
+          }
+          b'*' => {
+            if self.peek(2) == b'*' && self.peek(3) != b'*' && self.peek(3) != b'/' {
+              if trailing {
+                return Ok(());
+              }
+              self.pos += 3;
+              self.skip_block_comment(start, b'/')?;
+              self.add_trivia(SyntaxKind::MultiLineDocumentationCommentTrivia, start, NONE);
+            } else {
+              self.pos += 2;
+              self.skip_block_comment(start, b'/')?;
+              self.add_trivia(SyntaxKind::MultiLineCommentTrivia, start, NONE);
+              only_whitespace_on_line = false;
+            }
+          }
+          _ => return Ok(()),
+        },
+        b'@' if self.peek(1) == b'*' => return self.fail(start, "Unexpected character '@'"),
+        b'\r' | b'\n' => {
+          self.pos += self.newline_at(start);
+          self.add_trivia(SyntaxKind::EndOfLineTrivia, start, NONE);
+          if trailing {
+            return Ok(());
+          }
+          only_whitespace_on_line = true;
+        }
+        b'#' if self.directives => {
+          if trailing || !only_whitespace_on_line {
+            return self.fail(
+              start,
+              "Preprocessor directives must appear as the first non-whitespace character on a line",
+            );
+          }
+          self.lex_directive_and_excluded(following)?;
+          only_whitespace_on_line = true;
+        }
+        b'|' | b'=' | b'<' if !trailing && self.is_conflict_marker() => {
+          return self.fail(start, "Merge conflict marker encountered");
+        }
+        _ => return Ok(()),
+      }
+    }
+  }
+
+  /// Roslyn's `IsConflictMarkerTrivia`.
+  fn is_conflict_marker(&self) -> bool {
+    let at = self.pos;
+    if at != 0 && !self.is_line_break_before(at) {
+      return false;
+    }
+    let first = self.bytes[at];
+    if at + 7 > self.limit || self.bytes[at..at + 7].iter().any(|&it| it != first) {
+      return false;
+    }
+    matches!(first, b'|' | b'=') || (at + 7 < self.limit && self.bytes[at + 7] == b' ')
+  }
+
+  /// Whether the character before `at` is a line break.
+  fn is_line_break_before(&self, at: usize) -> bool {
+    match self.bytes[at - 1] {
+      b'\r' | b'\n' => true,
+      0x85 => at >= 2 && self.bytes[at - 2] == 0xC2,
+      0xA8 | 0xA9 => at >= 3 && self.bytes[at - 3] == 0xE2 && self.bytes[at - 2] == 0x80,
+      _ => false,
+    }
+  }
+
+  pub(super) fn skip_to_end_of_line(&mut self) {
+    let bytes = &self.bytes[..self.limit];
+    let mut pos = self.pos;
+    loop {
+      let Some(skip) =
+        bytes[pos..].iter().position(|&byte| byte == b'\n' || byte == b'\r' || byte >= 0xC2)
+      else {
+        pos = bytes.len();
+        break;
+      };
+      pos += skip;
+      // Above ASCII, only U+0085, U+2028 and U+2029 break lines.
+      if bytes[pos] < 0xC2 || self.is_newline(pos) {
+        break;
+      }
+      pos += 1;
+    }
+    self.pos = pos;
+  }
+
+  /// Skips a `/* */` comment whose `/*` is read, or Razor's `@* *@`.
+  pub(super) fn skip_block_comment(&mut self, start: usize, delimiter: u8) -> LResult<()> {
+    loop {
+      if self.at_end() {
+        return self.fail(start, "End-of-file found, '*/' expected");
+      }
+      if self.bytes[self.pos] == b'*' && self.peek(1) == delimiter {
+        self.pos += 2;
+        return Ok(());
+      }
+      self.pos += 1;
+    }
+  }
+
+  /// Reads a documentation comment of `///` lines, through the line break of its last line, as Roslyn's
+  /// `DocumentationCommentParser` does.
+  fn lex_single_line_doc_comment(&mut self) {
+    loop {
+      self.skip_to_end_of_line();
+      let newline = self.newline_at(self.pos);
+      if newline == 0 {
+        return;
+      }
+      self.pos += newline;
+      let line = self.pos;
+      // Doc comments only skip these spaces before `///`.
+      loop {
+        match self.peek(0) {
+          b' ' | b'\t' | 0x0B | 0x0C if !self.at_end() => self.pos += 1,
+          byte if byte >= 0x80 && self.whitespace_at(self.pos) > 0 => {
+            self.pos += self.whitespace_at(self.pos)
+          }
+          _ => break,
+        }
+      }
+      if !(self.peek(0) == b'/'
+        && self.peek(1) == b'/'
+        && self.peek(2) == b'/'
+        && self.peek(3) != b'/')
+      {
+        self.pos = line;
+        return;
+      }
+    }
+  }
+
+  // ───────────────────────────── tokens ─────────────────────────────
+
+  /// Lexes a token with its trivia into `out`, and returns its kind.
+  pub(super) fn lex_token(&mut self, out: &mut Vec<Lexed>) -> LResult<SyntaxKind> {
+    let leading = self.trivia.len() as u32;
+    let following = self.pos > 0;
+    if self.may_start_trivia() {
+      self.lex_trivia(following, false)?;
+    }
+    let trailing = self.trivia.len() as u32;
+    let start = self.pos;
+    let at = out.len();
+    let (kind, contextual) = self.scan_token(out)?;
+    if kind == SyntaxKind::EndOfFileToken && self.directives {
+      self.dirs.check_end(start)?;
+    }
+    let len = (self.pos - start) as u32;
+    let trailing_start = self.trivia.len() as u32;
+    if kind != SyntaxKind::EndOfFileToken && self.may_start_trivia() {
+      self.lex_trivia(true, true)?;
+    }
+    let end = self.trivia.len() as u32;
+    if kind == SyntaxKind::InterpolatedStringToken {
+      // `scan_token` wrote the string and its parts, but for the trivia of its first and last parts. The trivia of
+      // the parts between come between the string's leading and trailing trivia.
+      let (first, last) = (out[at].parts as usize, self.string_end);
+      let part = &mut self.parts[first];
+      part.leading = leading;
+      part.trailing = trailing;
+      part.end = trailing;
+      let part = &mut self.parts[last];
+      part.leading = trailing_start;
+      part.trailing = trailing_start;
+      part.end = end;
+      let token = &mut out[at];
+      token.start = start as u32;
+      token.len = len;
+      token.leading = leading;
+      token.trailing = trailing_start;
+      token.end = end;
+    } else {
+      out.push(Lexed {
+        kind,
+        contextual,
+        start: start as u32,
+        len,
+        leading,
+        trailing,
+        end,
+        parts: 0,
+      });
+    }
+    Ok(kind)
+  }
+
+  /// Roslyn's `ScanSyntaxToken`. Interpolated strings are pushed to `out`, as a token whose parts are lexed.
+  fn scan_token(&mut self, out: &mut Vec<Lexed>) -> LResult<(SyntaxKind, SyntaxKind)> {
+    use SyntaxKind as K;
+    let start = self.pos;
+    if self.at_end() {
+      return Ok((K::EndOfFileToken, K::EndOfFileToken));
+    }
+    let byte = self.bytes[start];
+    let next = self.peek(1);
+    let mut advance = 1;
+    let kind = match byte {
+      b'"' | b'\'' => return self.scan_string_literal(false).map(|it| (it, it)),
+      b'/' => {
+        if next == b'=' {
+          advance = 2;
+          K::SlashEqualsToken
+        } else {
+          K::SlashToken
+        }
+      }
+      b'.' => {
+        if next.is_ascii_digit() {
+          if start >= 1 && self.bytes[start - 1] == b'.' && start > self.token_floor() {
+            self.pos += 1;
+            return Ok((K::DotToken, K::DotToken));
+          }
+          return self.scan_number().map(|it| (it, it));
+        }
+        K::DotToken
+      }
+      b',' => K::CommaToken,
+      b':' => {
+        if next == b':' {
+          advance = 2;
+          K::ColonColonToken
+        } else {
+          K::ColonToken
+        }
+      }
+      b';' => K::SemicolonToken,
+      b'~' => K::TildeToken,
+      b'!' => {
+        if next == b'=' {
+          advance = 2;
+          K::ExclamationEqualsToken
+        } else {
+          K::ExclamationToken
+        }
+      }
+      b'=' => match next {
+        b'=' => {
+          advance = 2;
+          K::EqualsEqualsToken
+        }
+        b'>' => {
+          advance = 2;
+          K::EqualsGreaterThanToken
+        }
+        _ => K::EqualsToken,
+      },
+      b'*' => {
+        if next == b'=' {
+          advance = 2;
+          K::AsteriskEqualsToken
+        } else {
+          K::AsteriskToken
+        }
+      }
+      b'(' => K::OpenParenToken,
+      b')' => K::CloseParenToken,
+      b'{' => K::OpenBraceToken,
+      b'}' => K::CloseBraceToken,
+      b'[' => K::OpenBracketToken,
+      b']' => K::CloseBracketToken,
+      b'?' => {
+        if next == b'?' {
+          if self.peek(2) == b'=' {
+            advance = 3;
+            K::QuestionQuestionEqualsToken
+          } else {
+            advance = 2;
+            K::QuestionQuestionToken
+          }
+        } else {
+          K::QuestionToken
+        }
+      }
+      b'+' => match next {
+        b'=' => {
+          advance = 2;
+          K::PlusEqualsToken
+        }
+        b'+' => {
+          advance = 2;
+          K::PlusPlusToken
+        }
+        _ => K::PlusToken,
+      },
+      b'-' => match next {
+        b'=' => {
+          advance = 2;
+          K::MinusEqualsToken
+        }
+        b'-' => {
+          advance = 2;
+          K::MinusMinusToken
+        }
+        b'>' => {
+          advance = 2;
+          K::MinusGreaterThanToken
+        }
+        _ => K::MinusToken,
+      },
+      b'%' => {
+        if next == b'=' {
+          advance = 2;
+          K::PercentEqualsToken
+        } else {
+          K::PercentToken
+        }
+      }
+      b'&' => match next {
+        b'=' => {
+          advance = 2;
+          K::AmpersandEqualsToken
+        }
+        b'&' => {
+          advance = 2;
+          K::AmpersandAmpersandToken
+        }
+        _ => K::AmpersandToken,
+      },
+      b'^' => {
+        if next == b'=' {
+          advance = 2;
+          K::CaretEqualsToken
+        } else {
+          K::CaretToken
+        }
+      }
+      b'|' => match next {
+        b'=' => {
+          advance = 2;
+          K::BarEqualsToken
+        }
+        b'|' => {
+          advance = 2;
+          K::BarBarToken
+        }
+        _ => K::BarToken,
+      },
+      b'<' => match next {
+        b'=' => {
+          advance = 2;
+          K::LessThanEqualsToken
+        }
+        b'<' => {
+          if self.peek(2) == b'=' {
+            advance = 3;
+            K::LessThanLessThanEqualsToken
+          } else {
+            advance = 2;
+            K::LessThanLessThanToken
+          }
+        }
+        _ => K::LessThanToken,
+      },
+      b'>' => {
+        if next == b'=' {
+          advance = 2;
+          K::GreaterThanEqualsToken
+        } else {
+          K::GreaterThanToken
+        }
+      }
+      b'@' => {
+        let mut at = start;
+        while at < self.limit && self.bytes[at] == b'@' {
+          at += 1;
+        }
+        let after = if at < self.limit { self.bytes[at] } else { 0 };
+        if after == b'"' {
+          return self.scan_verbatim_string().map(|it| (it, it));
+        }
+        if after == b'$' {
+          return self.scan_interpolated_string(out).map(|it| (it, it));
+        }
+        return match self.scan_identifier_or_keyword()? {
+          Some(kinds) => Ok(kinds),
+          None => {
+            self.fail(start, "Keyword, identifier, or string expected after verbatim specifier: @")
+          }
+        };
+      }
+      b'$' if matches!(next, b'$' | b'@' | b'"') => {
+        return self.scan_interpolated_string(out).map(|it| (it, it));
+      }
+      b'_' | b'a'..=b'z' | b'A'..=b'Z' => {
+        let bytes = &self.bytes[..self.limit];
+        let mut at = start + 1;
+        while at < bytes.len() && super::literals::ASCII_WORD[bytes[at] as usize] != 0 {
+          at += 1;
+        }
+        if at == bytes.len() || (bytes[at] < 0x80 && bytes[at] != b'\\') {
+          self.pos = at;
+          return Ok(super::facts::word_kind(&bytes[start..at]));
+        }
+        return Ok(self.scan_identifier_or_keyword()?.expect("an identifier"));
+      }
+      b'0'..=b'9' => return self.scan_number().map(|it| (it, it)),
+      b'\\' => {
+        if matches!(next, b'u' | b'U')
+          && let Some((char, _)) = self.peek_unicode_escape(start)
+          && is_identifier_start(char)
+        {
+          return Ok(self.scan_identifier_or_keyword()?.expect("an identifier"));
+        }
+        return self.fail(start, "Unexpected character '\\'");
+      }
+      _ => {
+        let (char, _) = self.char_at(start);
+        if byte >= 0x80 && is_identifier_start(char) {
+          return Ok(self.scan_identifier_or_keyword()?.expect("an identifier"));
+        }
+        return self.fail(start, "Unexpected character");
+      }
+    };
+    self.pos += advance;
+    Ok((kind, kind))
+  }
+
+  /// Where the text of the current lexer starts: an interpolation's lexer starts at its expression.
+  fn token_floor(&self) -> usize {
+    self.floor
+  }
+
+  /// Roslyn's `LexSyntaxTrailingTrivia`.
+  pub(super) fn lex_trailing_trivia(&mut self) -> LResult<()> {
+    self.lex_trivia(true, true)
+  }
+
+  /// Lexes `start..end` on its own, as Roslyn lexes an interpolation's expression: returns what to restore.
+  pub(super) fn enter(&mut self, start: usize, end: usize) -> (usize, usize, usize, bool) {
+    let saved = (self.pos, self.limit, self.floor, self.directives);
+    self.pos = start;
+    self.limit = end;
+    self.floor = start;
+    self.directives = false;
+    saved
+  }
+
+  pub(super) fn leave(&mut self, saved: (usize, usize, usize, bool)) {
+    (self.pos, self.limit, self.floor, self.directives) = saved;
+  }
+
+  pub(super) fn holes_len(&self) -> usize {
+    self.holes.len()
+  }
+
+  pub(super) fn push_hole(&mut self, hole: Hole) {
+    self.holes.push(hole);
+  }
+
+  pub(super) fn hole(&self, index: usize) -> Hole {
+    self.holes[index]
+  }
+
+  pub(super) fn truncate_holes(&mut self, len: usize) {
+    self.holes.truncate(len);
+  }
+
+  pub(super) fn take_buffer(&mut self) -> Vec<Lexed> {
+    self.pool.pop().unwrap_or_default()
+  }
+
+  pub(super) fn give_buffer(&mut self, mut buffer: Vec<Lexed>) {
+    buffer.clear();
+    self.pool.push(buffer);
+  }
+
+  /// Appends the parts of an interpolated string, and returns where they start.
+  pub(super) fn append_parts(&mut self, parts: &mut Vec<Lexed>) -> usize {
+    let first = self.parts.len();
+    self.parts.append(parts);
+    self.string_end = self.parts.len() - 1;
+    first
+  }
+}
+
+/// Roslyn's `SyntaxFacts.IsIdentifierStartCharacter`.
+pub(super) fn is_identifier_start(char: char) -> bool {
+  unicode::flags(char) & unicode::START != 0
+}
+
+/// Roslyn's `SyntaxFacts.IsIdentifierPartCharacter`.
+pub(super) fn is_identifier_part(char: char) -> bool {
+  unicode::flags(char) & unicode::PART != 0
+}

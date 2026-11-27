@@ -7,6 +7,7 @@ tidy is a code formatter written in Rust. It's a single binary that prints what 
 It's _fast_.<br>On a 12,000-file corpus of every language (except XML), tidy checks everything in 280ms. bun fmt takes 569ms. oxfmt 1.2s. Prettier 18.5s.
 
 - **Matches Prettier**<br>100% of 3,906 JavaScript files and 3,308 of 3,309 TypeScript files in the bench corpus (with JSDoc formatting off)
+- **Matches CSharpier for C#**<br>all 209 of CSharpier's formatting tests, and 22,009 of 22,009 files of ten C# repositories, as CSharpier 1.4.1 prints them
 - **Formats the code inside your code**<br>styles and scripts in HTML and Vue, Markdown code blocks and front matter, CSS, GraphQL, HTML and Markdown in JS templates
 - **Configurable, if needed**<br>Reads `tidy.json`, `tidy.jsonc` or `tidy.toml`, plus `.editorconfig`
 - **Stable JS and TS output**<br>where Prettier's output would change on its next run, tidy prints where it settles, so `tidy check` stays green in CI
@@ -125,6 +126,8 @@ Every tool checks every file of each corpus, using all cores, on an M1 Max. Time
 | Dockerfiles     |     25 | **3.6 ms** |         |          |   3.7 ms |    458 ms |
 | INI             |     75 | **3.7 ms** |         |          |          |    147 ms |
 | **All but XML** | 12,071 | **280 ms** |  569 ms | 1,232 ms | 3,474 ms | 18,548 ms |
+
+C# is benched apart, on another machine: on 8,538 files of seven C# repositories, tidy checks them in 849 ms, CSharpier in 33.9 s and `dotnet format whitespace` in 35.5 s, on an AMD EPYC 7763 with 16 threads. See [`bench/results/format/csharp.md`](https://github.com/lukeed/tidy/blob/main/bench/results/format/csharp.md).
 
 With embedded code formatted too, the gap grows: on all but XML, tidy takes 286 ms, bun fmt 609 ms, oxfmt 2.4 s, and Prettier 30.9 s.
 

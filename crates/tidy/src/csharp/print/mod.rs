@@ -1,8 +1,31 @@
-//! CSharpier's printer: its `SyntaxPrinter`, from Roslyn's syntax nodes to docs.
+//! CSharpier's printer: its `SyntaxPrinter`, from Roslyn's syntax nodes to docs. Each file ports the CSharpier file of
+//! the same name, and each function the method of the same name.
 
-use super::doc::PrintOptions;
-use super::syntax::Tree;
+mod argument_list_like_syntax;
+mod argument_list_with_trailing_lambda;
+mod attribute_lists;
+mod constraint_clauses;
+mod csharpier_ignore;
+mod extra_new_lines;
+mod members_with_forced_lines;
+mod modifiers;
+mod namespace_like_printer;
+mod node;
+mod optional_braces;
+mod right_hand_side;
+mod separated_syntax_list;
+mod syntax_node_extensions;
+mod syntax_node_printers;
+mod token;
+mod trailing_comma;
+mod unhandled_node;
+mod using_directives;
+
+use super::doc::{self, Doc, Docs, PrintOptions};
+use super::syntax::{Tree, Trivia};
 use crate::Error;
+use bumpalo::Bump;
+use rustc_hash::FxHashMap;
 
 /// Prints `tree` into `output`.
 pub(crate) fn print(
@@ -10,13 +33,88 @@ pub(crate) fn print(
   options: &PrintOptions<'_>,
   output: &mut String,
 ) -> Result<(), Error> {
-  let _ = (tree, options, output);
-  Err(Error::Syntax { message: "the C# printer is not written yet".into(), at: 0 })
+  let bump = Bump::new();
+  let mut context = Context::new(Docs::new(&bump), options.end_of_line);
+  let document = node::print(tree.root(), &mut context);
+  if context.state.too_deep {
+    return Err(Error::TooDeep);
+  }
+  doc::print(document, options, output);
+  Ok(())
 }
 
 /// The doc of `tree`, as CSharpier's `DocSerializer` writes it.
 #[cfg(tidy_bench)]
 pub(crate) fn serialize(tree: &Tree) -> String {
-  let _ = tree;
-  String::new()
+  let bump = Bump::new();
+  let mut context = Context::new(Docs::new(&bump), "\n");
+  let document = node::print(tree.root(), &mut context);
+  doc::serialize(document)
+}
+
+/// CSharpier's `CSharpPrintingContext`.
+pub(crate) struct Context<'a> {
+  pub d: Docs<'a>,
+  /// `LineEnding`.
+  pub line_ending: &'a str,
+  pub state: State<'a>,
+  group_numbers: FxHashMap<&'static str, u32>,
+  next_group: u32,
+}
+
+/// `PrintingContextState`.
+#[derive(Default)]
+pub(crate) struct State<'a> {
+  pub printing_depth: u32,
+  /// Set where CSharpier throws `InTooDeepException`.
+  pub too_deep: bool,
+  pub next_trivia_needs_line: bool,
+  /// `TrailingComma`: a trailing comment, and the comma to print before it.
+  pub trailing_comma: Option<(Trivia<'a>, Doc<'a>)>,
+}
+
+impl<'a> Context<'a> {
+  fn new(d: Docs<'a>, line_ending: &str) -> Self {
+    Context {
+      d,
+      line_ending: d.str(line_ending),
+      state: State::default(),
+      group_numbers: FxHashMap::default(),
+      next_group: 0,
+    }
+  }
+
+  /// `GroupFor`: `value` with a number, `"LambdaArguments #2"`.
+  pub fn group_for(&mut self, value: &'static str) -> &'a str {
+    let number = self.group_numbers.entry(value).or_default();
+    *number += 1;
+    bumpalo::format!(in self.d.bump, "{} #{}", value, number).into_bump_str()
+  }
+
+  /// `Doc.NextGroupId()`, after `prefix`.
+  pub fn next_group_id(&mut self, prefix: &str) -> &'a str {
+    self.next_group += 1;
+    bumpalo::format!(in self.d.bump, "{}Group_{}", prefix, self.next_group).into_bump_str()
+  }
+}
+
+/// What the printers use.
+mod prelude {
+  pub(super) use super::super::doc::{
+    Doc, contains_break, dotnet_trim, remove_initial_double_hard_line,
+    remove_initial_double_hard_line_list,
+  };
+  pub(super) use super::super::syntax::{
+    Node, SeparatedList, SyntaxKind, SyntaxList, Token, TokenList, Trivia, TriviaList, Typed,
+    nodes, nodes::*,
+  };
+  pub(super) use super::syntax_node_printers::*;
+  pub(super) use super::{
+    Context, argument_list_like_syntax, argument_list_with_trailing_lambda, attribute_lists,
+    constraint_clauses, csharpier_ignore, extra_new_lines, members_with_forced_lines, modifiers,
+    namespace_like_printer, node, optional_braces, right_hand_side, separated_syntax_list, token,
+    trailing_comma, unhandled_node, using_directives,
+  };
+  pub(super) use bumpalo::collections::Vec as BumpVec;
+  pub(super) use smallvec::SmallVec;
 }

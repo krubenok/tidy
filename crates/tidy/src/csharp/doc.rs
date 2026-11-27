@@ -11,6 +11,7 @@ use std::cell::{Cell, RefCell};
 
 /// A line, CSharpier's `LineDoc` and its kinds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::enum_variant_names, reason = "CSharpier's names")]
 pub enum Line {
   /// `Doc.Line`: a space when flat.
   Line,
@@ -196,6 +197,7 @@ pub struct IfBreak<'a> {
   pub break_contents: Doc<'a>,
   pub flat_contents: Doc<'a>,
   pub id: Option<&'a str>,
+  #[cfg_attr(not(tidy_bench), allow(dead_code, reason = "for the serializer"))]
   pub indent_if_break: bool,
 }
 
@@ -210,28 +212,25 @@ impl<'a> Docs<'a> {
     Docs { bump }
   }
 
-  /// A string doc of a text that lives as long as the docs.
-  pub fn text(self, text: &'a str) -> Doc<'a> {
-    Doc::Text(text)
-  }
-
-  /// A string doc of a copy of `text`.
-  pub fn owned(self, text: &str) -> Doc<'a> {
-    Doc::Text(self.bump.alloc_str(text))
-  }
-
+  /// A copy of `text` in the arena.
   pub fn str(self, text: &str) -> &'a str {
     self.bump.alloc_str(text)
-  }
-
-  pub fn directive(self, text: &'a str) -> Doc<'a> {
-    Doc::Directive(text)
   }
 
   /// `Doc.Concat`: nothing is `Doc.Null`, and one doc is itself.
   pub fn concat(self, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
     let mut items = BumpVec::new_in(self.bump);
     items.extend(docs);
+    self.concat_vec(items)
+  }
+
+  /// An empty list of docs in the arena, for [`Docs::concat_vec`].
+  pub fn vec(self, capacity: usize) -> BumpVec<'a, Doc<'a>> {
+    BumpVec::with_capacity_in(capacity, self.bump)
+  }
+
+  /// `Doc.Concat` of a list, without copying it.
+  pub fn concat_vec(self, items: BumpVec<'a, Doc<'a>>) -> Doc<'a> {
     match items.len() {
       0 => Doc::Null,
       1 => items[0],
@@ -239,27 +238,22 @@ impl<'a> Docs<'a> {
     }
   }
 
-  /// A concat, even of one doc or none.
-  pub fn concat_always(self, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
-    let mut items = BumpVec::new_in(self.bump);
-    items.extend(docs);
-    Doc::Concat(self.bump.alloc(Concat { items: RefCell::new(items) }))
+  /// `Doc.Group` of a list.
+  pub fn group_vec(self, items: BumpVec<'a, Doc<'a>>) -> Doc<'a> {
+    let contents = self.concat_vec(items);
+    self.group(contents)
   }
 
-  /// `Doc.Join`.
-  pub fn join(self, separator: Doc<'a>, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
-    let mut items = BumpVec::new_in(self.bump);
-    for (index, doc) in docs.into_iter().enumerate() {
-      if index != 0 {
-        items.push(separator);
-      }
-      items.push(doc);
-    }
-    match items.len() {
-      0 => Doc::Null,
-      1 => items[0],
-      _ => Doc::Concat(self.bump.alloc(Concat { items: RefCell::new(items) })),
-    }
+  /// `Doc.Indent` of a list.
+  pub fn indent_vec(self, items: BumpVec<'a, Doc<'a>>) -> Doc<'a> {
+    let contents = self.concat_vec(items);
+    self.indent(contents)
+  }
+
+  /// `Doc.GroupWithId` of a concat.
+  pub fn group_with_id_of(self, id: &'a str, docs: impl IntoIterator<Item = Doc<'a>>) -> Doc<'a> {
+    let contents = self.concat(docs);
+    self.group_with_id(Some(id), contents)
   }
 
   /// `Doc.Group`.
@@ -350,14 +344,6 @@ impl<'a> Docs<'a> {
     Doc::AlwaysFits(self.bump.alloc(Cell::new(contents)))
   }
 
-  pub fn leading_comment(self, comment: &'a str, kind: CommentType) -> Doc<'a> {
-    Doc::LeadingComment(comment, kind)
-  }
-
-  pub fn trailing_comment(self, comment: &'a str, kind: CommentType) -> Doc<'a> {
-    Doc::TrailingComment(comment, kind)
-  }
-
   pub fn begin_region(self, text: &'a str) -> Doc<'a> {
     Doc::Region(text, false)
   }
@@ -394,16 +380,15 @@ pub fn remove_initial_double_hard_line_list<'a>(docs: &mut [Doc<'a>]) {
 }
 
 fn remove_in_list<'a>(docs: &mut [Doc<'a>], remove_next: &mut bool) {
-  for at in 0..docs.len() {
-    let doc = docs[at];
+  for doc in docs.iter_mut() {
     if doc.is_hard_line() {
       if *remove_next {
-        docs[at] = Doc::Null;
+        *doc = Doc::Null;
         return;
       }
       *remove_next = true;
     } else {
-      remove_in_doc(doc, remove_next);
+      remove_in_doc(*doc, remove_next);
       return;
     }
   }
@@ -1122,12 +1107,14 @@ fn trailing_whitespace_length(value: &str, existing: isize) -> isize {
 // ───────────────────────────── DocSerializer ─────────────────────────────
 
 /// `DocSerializer.Serialize`: the doc as CSharpier writes it, to compare with the oracle's `doc` command.
+#[cfg(tidy_bench)]
 pub fn serialize(doc: Doc<'_>) -> String {
   let mut out = String::new();
   serialize_into(doc, &mut out, 0, None);
   out
 }
 
+#[cfg(tidy_bench)]
 fn serialize_into<'a>(doc: Doc<'a>, out: &mut String, indent: usize, parent: Option<Doc<'a>>) {
   let pad = |out: &mut String, by: usize| out.extend(std::iter::repeat_n(' ', by * 4));
   match doc {
@@ -1304,10 +1291,10 @@ mod tests {
     let d = Docs::new(&bump);
     let make = || {
       d.group_of([
-        d.text("call("),
-        d.indent_of([Doc::SOFT_LINE, d.text("first,"), Doc::LINE, d.text("second")]),
+        Doc::Text("call("),
+        d.indent_of([Doc::SOFT_LINE, Doc::Text("first,"), Doc::LINE, Doc::Text("second")]),
         Doc::SOFT_LINE,
-        d.text(")"),
+        Doc::Text(")"),
       ])
     };
     assert_eq!(print_doc(make(), 100), "call(first, second)\n");
@@ -1318,7 +1305,8 @@ mod tests {
   fn hard_lines_break_groups() {
     let bump = Bump::new();
     let d = Docs::new(&bump);
-    let doc = d.group_of([d.text("a"), Doc::LINE, d.text("b"), Doc::HARD_LINE, d.text("c")]);
+    let doc =
+      d.group_of([Doc::Text("a"), Doc::LINE, Doc::Text("b"), Doc::HARD_LINE, Doc::Text("c")]);
     assert_eq!(print_doc(doc, 100), "a\nb\nc\n");
   }
 
@@ -1327,10 +1315,10 @@ mod tests {
     let bump = Bump::new();
     let d = Docs::new(&bump);
     let doc = d.concat([
-      d.text("a"),
-      d.trailing_comment("// c", CommentType::SingleLine),
-      d.text(" "),
-      d.text("b"),
+      Doc::Text("a"),
+      Doc::TrailingComment("// c", CommentType::SingleLine),
+      Doc::Text(" "),
+      Doc::Text("b"),
     ]);
     assert_eq!(print_doc(doc, 100), "a // c\nb\n");
   }

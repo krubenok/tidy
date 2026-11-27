@@ -114,7 +114,7 @@ fn parenthesized_expression_contains_break(printed_node: PrintedNode<'_>) -> boo
   }
   let Doc::Group(group) = printed_node.doc else { return false };
   let Doc::Concat(concat) = group.contents.get() else { return false };
-  concat.items.borrow().iter().any(|it| matches!(it, Doc::Indent(_)) && contains_break(*it))
+  concat.items().iter().any(|it| matches!(it.get(), Doc::Indent(_)) && contains_break(it.get()))
 }
 
 /// The tree has chains from right to left, `((a.b)()).c`; this lists them from left to right.

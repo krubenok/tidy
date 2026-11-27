@@ -22,7 +22,10 @@ text ─ parse::parse ─→ syntax::Tree ─ print::print ─→ doc::Doc ─ d
 - `parse/`: the parser, which builds the tree Roslyn builds.
 - `print/`: CSharpier's `SyntaxPrinter`, from nodes to docs.
 - `doc.rs`: CSharpier's docs and its `DocPrinter`, `DocFitter`, `PropagateBreaks` and `DocSerializer`. CSharpier's
-  printer is not Prettier's, so this is not `crate::doc`.
+  printer is not Prettier's, so this is not `crate::doc`. `PropagateBreaks` compiles the doc as it walks it, into a
+  flat stream of ops, which `DocPrinter` and `DocFitter` walk instead of the tree: containers know where they end,
+  concats are gone, texts next to each other are one run measured once, and a group in the tree twice is compiled
+  once. That prints the same as CSharpier, which walks each doc.
 - `preprocessor.rs`: CSharpier's `PreprocessorSymbols`. After formatting, CSharpier parses its output again with each
   set of symbols that turns on a branch of an `#if`, and prints it again, so the code of every branch is formatted.
 - `mod.rs`: options, and the whole run, CSharpier's `CSharpFormatter.FormatAsync`.

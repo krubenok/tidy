@@ -7,7 +7,7 @@
 use bumpalo::Bump;
 use bumpalo::collections::Vec as BumpVec;
 use rustc_hash::FxHashMap;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
 /// A line, CSharpier's `LineDoc` and its kinds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,34 +141,46 @@ impl<'a> Doc<'a> {
 
 /// `Concat`: docs next to each other. Its items can change after it is made, as in CSharpier.
 pub struct Concat<'a> {
-  pub items: RefCell<BumpVec<'a, Doc<'a>>>,
+  items: Cell<&'a [Cell<Doc<'a>>]>,
+  /// Whether the printer has compiled it.
+  compiled: Cell<bool>,
 }
 
 impl std::fmt::Debug for Concat<'_> {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    f.debug_list().entries(self.items.borrow().iter()).finish()
+    f.debug_list().entries(self.items().iter().map(Cell::get)).finish()
   }
 }
 
 impl<'a> Concat<'a> {
+  pub fn items(&self) -> &'a [Cell<Doc<'a>>] {
+    self.items.get()
+  }
+
   pub fn len(&self) -> usize {
-    self.items.borrow().len()
+    self.items().len()
   }
 
   pub fn is_empty(&self) -> bool {
-    self.items.borrow().is_empty()
+    self.items().is_empty()
   }
 
   pub fn get(&self, index: usize) -> Doc<'a> {
-    self.items.borrow()[index]
+    self.items()[index].get()
   }
 
   pub fn last(&self) -> Option<Doc<'a>> {
-    self.items.borrow().last().copied()
+    self.items().last().map(Cell::get)
   }
 
   pub fn remove(&self, index: usize) -> Doc<'a> {
-    self.items.borrow_mut().remove(index)
+    let items = self.items();
+    let doc = items[index].get();
+    for at in index..items.len() - 1 {
+      items[at].set(items[at + 1].get());
+    }
+    self.items.set(&items[..items.len() - 1]);
+    doc
   }
 }
 
@@ -176,8 +188,9 @@ impl<'a> Concat<'a> {
 pub struct Group<'a> {
   pub contents: Cell<Doc<'a>>,
   pub broken: Cell<bool>,
-  /// Whether `propagate_breaks` has been through it: CSharpier's `alreadyVisitedSet`.
-  pub visited: Cell<bool>,
+  /// Where the printer's compiled doc has it, or `NONE`: whether `PropagateBreaks` has been through it, its
+  /// `alreadyVisitedSet`.
+  compiled: Cell<u32>,
   pub id: Option<&'a str>,
   /// A conditional group's options; its contents are the first.
   pub options: Option<&'a [Doc<'a>]>,
@@ -239,7 +252,10 @@ impl<'a> Docs<'a> {
     match items.len() {
       0 => Doc::Null,
       1 => items[0],
-      _ => Doc::Concat(self.bump.alloc(Concat { items: RefCell::new(items) })),
+      _ => Doc::Concat(self.bump.alloc(Concat {
+        items: Cell::new(Cell::from_mut(items.into_bump_slice_mut()).as_slice_of_cells()),
+        compiled: Cell::new(false),
+      })),
     }
   }
 
@@ -277,7 +293,7 @@ impl<'a> Docs<'a> {
     Doc::Group(self.bump.alloc(Group {
       contents: Cell::new(contents),
       broken: Cell::new(false),
-      visited: Cell::new(false),
+      compiled: Cell::new(NONE),
       id,
       options: None,
     }))
@@ -292,7 +308,7 @@ impl<'a> Docs<'a> {
     Doc::Group(self.bump.alloc(Group {
       contents: Cell::new(options[0]),
       broken: Cell::new(false),
-      visited: Cell::new(false),
+      compiled: Cell::new(NONE),
       id: None,
       options: Some(options),
     }))
@@ -370,7 +386,7 @@ pub fn contains_break(doc: Doc<'_>) -> bool {
     Doc::BreakParent => true,
     Doc::Group(group) => contains_break(group.contents.get()),
     Doc::Indent(contents) | Doc::ForceFlat(contents) => contents_break(contents.get()),
-    Doc::Concat(concat) => concat.items.borrow().iter().any(|it| contains_break(*it)),
+    Doc::Concat(concat) => concat.items().iter().any(|it| contains_break(it.get())),
     Doc::IfBreak(if_break) => contains_break(if_break.flat_contents),
     _ => false,
   }
@@ -383,19 +399,19 @@ fn contents_break(doc: Doc<'_>) -> bool {
 /// `DocUtilities.RemoveInitialDoubleHardLine` of a list of docs.
 pub fn remove_initial_double_hard_line_list<'a>(docs: &mut [Doc<'a>]) {
   let mut remove_next = false;
-  remove_in_list(docs, &mut remove_next);
+  remove_in_list(Cell::from_mut(docs).as_slice_of_cells(), &mut remove_next);
 }
 
-fn remove_in_list<'a>(docs: &mut [Doc<'a>], remove_next: &mut bool) {
-  for doc in docs.iter_mut() {
-    if doc.is_hard_line() {
+fn remove_in_list<'a>(docs: &[Cell<Doc<'a>>], remove_next: &mut bool) {
+  for doc in docs {
+    if doc.get().is_hard_line() {
       if *remove_next {
-        *doc = Doc::Null;
+        doc.set(Doc::Null);
         return;
       }
       *remove_next = true;
     } else {
-      remove_in_doc(*doc, remove_next);
+      remove_in_doc(doc.get(), remove_next);
       return;
     }
   }
@@ -433,8 +449,7 @@ fn remove_in_doc(doc: Doc<'_>, remove_next: &mut bool) {
       }
     }
     Doc::Concat(concat) => {
-      let mut items = concat.items.borrow_mut();
-      remove_in_list(&mut items, remove_next);
+      remove_in_list(concat.items(), remove_next);
     }
     _ => {}
   }
@@ -443,6 +458,7 @@ fn remove_in_doc(doc: Doc<'_>, remove_next: &mut bool) {
 // ───────────────────────────── widths ─────────────────────────────
 
 /// CSharpier's `GetPrintedWidth`: two for wide characters of East Asian scripts, one for each UTF-16 unit otherwise.
+#[inline]
 pub fn width(text: &str) -> usize {
   if text.is_ascii() {
     return text.len();
@@ -519,157 +535,646 @@ pub fn is_dotnet_whitespace(char: char) -> bool {
 
 // ───────────────────────────── PropagateBreaks ─────────────────────────────
 
-/// `PropagateBreaks.RunOn`: breaks the groups around hard lines, and turns the lines inside `ForceFlat` into spaces.
-#[cfg(tidy_bench)]
-pub fn propagate_breaks(document: Doc<'_>) {
-  propagate_breaks_with(document, &mut Vec::new(), &mut Vec::new());
+/// No group id, and no op.
+const NONE: u32 = u32::MAX;
+
+/// An op of a doc compiled for the printer: the doc after `PropagateBreaks`, as a flat stream. A container's contents
+/// are the ops after it, up to `len` ops from it; concats are gone, and texts next to each other are one run.
+///
+/// CSharpier's `DocPrinter` and `DocFitter` walk the tree of docs, a command for each doc; here they walk ranges of
+/// ops, and measure each run of texts once, which prints and measures the same. `PropagateBreaks` compiles the doc
+/// as it walks it, so the tree is walked once.
+#[derive(Clone, Copy, Debug)]
+enum Op {
+  /// `Compiled::runs[run]`.
+  Text(u32),
+  /// `Compiled::texts[text]`.
+  Directive(u32),
+  Line(Line),
+  Trim,
+  Group {
+    len: u32,
+    id: u32,
+    broken: bool,
+  },
+  /// A conditional group, whose contents are a `Part` for each of its options, in any order: where each is, and its
+  /// contents, are in `Compiled::parts` from `parts` on.
+  Conditional {
+    len: u32,
+    parts: u32,
+    broken: bool,
+  },
+  Part {
+    len: u32,
+  },
+  Indent {
+    len: u32,
+  },
+  /// Its break contents, then its flat contents from `flat` on.
+  IfBreak {
+    len: u32,
+    flat: u32,
+    id: u32,
+  },
+  ForceFlat {
+    len: u32,
+  },
+  AlwaysFits {
+    len: u32,
+  },
+  LeadingComment(u32, CommentType),
+  TrailingComment(u32),
+  /// `Doc.BeginRegion`, or `Doc.EndRegion` if `true`.
+  Region(u32, bool),
+  /// The group at this index, again: a group in the tree twice is compiled once, as `PropagateBreaks` visits it once.
+  Ref(u32),
 }
 
-enum Item<'a> {
+const _: () = assert!(std::mem::size_of::<Op>() <= 16);
+
+impl Op {
+  /// How many ops it takes, with its contents.
+  fn len(self) -> u32 {
+    match self {
+      Op::Group { len, .. }
+      | Op::Conditional { len, .. }
+      | Op::Part { len }
+      | Op::Indent { len }
+      | Op::IfBreak { len, .. }
+      | Op::ForceFlat { len }
+      | Op::AlwaysFits { len } => len,
+      _ => 1,
+    }
+  }
+
+  fn set_len(&mut self, new: u32) {
+    match self {
+      Op::Group { len, .. }
+      | Op::Conditional { len, .. }
+      | Op::Part { len }
+      | Op::Indent { len }
+      | Op::IfBreak { len, .. }
+      | Op::ForceFlat { len }
+      | Op::AlwaysFits { len } => *len = new,
+      _ => unreachable!(),
+    }
+  }
+}
+
+/// Texts next to each other, measured once: they print and measure as their concatenation does.
+#[derive(Clone, Copy, Debug)]
+struct Run {
+  /// Its texts, in `Compiled::texts`.
+  first: u32,
+  count: u32,
+  /// Its length in bytes, CSharpier's `outputLength`.
+  len: u32,
+  /// `GetPrintedWidth`.
+  width: u32,
+  /// The spaces and tabs at its end, and whether that is all of it.
+  trailing: u32,
+  blank: bool,
+}
+
+/// A compiled doc.
+#[derive(Default)]
+struct Compiled<'a> {
+  ops: Vec<Op>,
+  runs: Vec<Run>,
+  texts: Vec<&'a str>,
+  /// For each conditional group: how many options it has, the `Part` of its contents, and the `Part` of each option.
+  parts: Vec<u32>,
+  /// Group ids, numbered.
+  ids: FxHashMap<usize, u32>,
+}
+
+enum Frame<'a> {
   Doc(Doc<'a>),
-  /// Exits the doc under it.
-  Exit,
+  /// The items of a concat from this one on.
+  Items(&'a Concat<'a>, u32),
+  /// `OnExit` of the group whose op is at this index.
+  ExitGroup(u32),
+  /// `OnExit` of a `ForceFlat`.
+  ExitForceFlat(u32),
+  /// Ends the container at this index.
+  Close(u32),
+  /// Starts the flat contents of the `IfBreak` at this index.
+  Flat(u32),
+  /// An option of a conditional group, or its contents if `NONE`, and its place in `Compiled::parts`.
+  Part(&'a Group<'a>, u32, u32),
 }
 
-fn propagate_breaks_with<'a>(
-  document: Doc<'a>,
-  stack: &mut Vec<Item<'a>>,
-  groups: &mut Vec<&'a Group<'a>>,
-) {
-  let mut force_flat = 0;
-  let mut can_skip_break = false;
-  let mut string_count = 0usize;
-  let mut string_count_at_last_hard_line = 0usize;
+/// The state of `PropagateBreaks`.
+struct Propagate<'a, 'g> {
+  groups: &'g mut Vec<&'a Group<'a>>,
+  force_flat: usize,
+  can_skip_break: bool,
+  string_count: usize,
+  string_count_at_last_hard_line: usize,
+}
 
-  fn break_parent(groups: &[&Group<'_>]) {
-    if let Some(parent) = groups.last()
+impl Propagate<'_, '_> {
+  /// `BreakParentGroup`.
+  fn break_parent(&self) {
+    if let Some(parent) = self.groups.last()
       && parent.options.is_none()
     {
       parent.broken.set(true);
     }
   }
+}
 
-  stack.push(Item::Doc(document));
-  while let Some(top) = stack.last() {
-    let doc = match top {
-      Item::Exit => {
-        stack.pop();
-        let Some(Item::Doc(doc)) = stack.pop() else { unreachable!() };
-        on_exit(doc, &mut force_flat, &mut can_skip_break, groups, break_parent);
-        continue;
+/// `PropagateBreaks.RunOn`, for the serializer: breaks the groups around hard lines, and turns the lines inside
+/// `ForceFlat` into spaces.
+#[cfg(tidy_bench)]
+pub fn propagate_breaks(document: Doc<'_>) {
+  Compiled::default().propagate_breaks(document, &mut Vec::new(), &mut Vec::new());
+}
+
+impl<'a> Compiled<'a> {
+  fn clear(&mut self) {
+    self.ops.clear();
+    self.runs.clear();
+    self.texts.clear();
+    self.parts.clear();
+    self.ids.clear();
+  }
+
+  fn id(&mut self, id: Option<&str>) -> u32 {
+    let Some(id) = id else { return NONE };
+    let next = self.ids.len() as u32;
+    *self.ids.entry(id.as_ptr() as usize).or_insert(next)
+  }
+
+  fn push(&mut self, op: Op) -> u32 {
+    self.ops.push(op);
+    self.ops.len() as u32 - 1
+  }
+
+  /// Ends the container at `at`.
+  fn close(&mut self, at: u32) {
+    let len = self.ops.len() as u32 - at;
+    self.ops[at as usize].set_len(len);
+  }
+
+  #[inline(always)]
+  fn text(&mut self, text: &'a str, run_open: bool) {
+    let len = text.len() as u32;
+    let trailing = text.bytes().rev().take_while(|it| matches!(it, b' ' | b'\t')).count() as u32;
+    let blank = trailing as usize == text.len();
+    let width = width(text) as u32;
+    self.texts.push(text);
+    if run_open {
+      let run = self.runs.last_mut().unwrap();
+      run.len += len;
+      run.count += 1;
+      run.width += width;
+      run.trailing = if blank { run.trailing + trailing } else { trailing };
+      run.blank &= blank;
+    } else {
+      let first = self.texts.len() as u32 - 1;
+      self.runs.push(Run { first, count: 1, len, width, trailing, blank });
+      self.push(Op::Text(self.runs.len() as u32 - 1));
+    }
+  }
+
+  /// The op of a leaf doc, which isn't a text, a concat or a container.
+  fn leaf(&mut self, doc: Doc<'a>) {
+    let op = match doc {
+      Doc::Line(line) => Op::Line(line),
+      Doc::Trim => Op::Trim,
+      Doc::Directive(text) => {
+        self.texts.push(text);
+        Op::Directive(self.texts.len() as u32 - 1)
       }
-      Item::Doc(doc) => *doc,
+      Doc::LeadingComment(text, kind) => {
+        self.texts.push(text);
+        Op::LeadingComment(self.texts.len() as u32 - 1, kind)
+      }
+      Doc::TrailingComment(text, _) => {
+        self.texts.push(text);
+        Op::TrailingComment(self.texts.len() as u32 - 1)
+      }
+      Doc::Region(text, is_end) => {
+        self.texts.push(text);
+        Op::Region(self.texts.len() as u32 - 1, is_end)
+      }
+      _ => unreachable!(),
     };
+    self.push(op);
+  }
 
-    // OnEnter
-    let enter = match doc {
-      Doc::Text(text) => {
-        can_skip_break = false;
-        if !text.is_empty() {
-          string_count += 1;
+  /// Room in `parts` for a conditional group of `count` options.
+  fn reserve_parts(&mut self, count: usize) -> u32 {
+    let at = self.parts.len() as u32;
+    self.parts.push(count as u32);
+    self.parts.extend(std::iter::repeat_n(NONE, count + 1));
+    at
+  }
+
+  /// `OnEnter` of a doc that isn't a container, and its op. False if it is one.
+  #[inline(always)]
+  fn propagate_leaf(
+    &mut self,
+    state: &mut Propagate<'a, '_>,
+    doc: Doc<'a>,
+    run_open: &mut bool,
+  ) -> bool {
+    match doc {
+      Doc::Null => {}
+      Doc::BreakParent => {
+        if state.force_flat == 0 {
+          state.break_parent();
         }
-        true
       }
-      Doc::Group(group) => {
-        can_skip_break = true;
-        groups.push(group);
-        !group.visited.replace(true)
+      Doc::Text(text) => {
+        state.can_skip_break = false;
+        if !text.is_empty() {
+          state.string_count += 1;
+        }
+        self.text(text, *run_open);
+        *run_open = true;
       }
-      Doc::Line(line) if line.is_hard() => {
-        if force_flat == 0 || line == Line::Literal {
-          let at_start = string_count == string_count_at_last_hard_line;
-          if line.is_for_trivia() && (at_start || can_skip_break) {
-            if !at_start && groups.len() > 1 {
-              let next = groups.pop().unwrap();
-              groups.last().unwrap().broken.set(true);
-              groups.push(next);
+      Doc::Line(line) => {
+        if line.is_hard() && (state.force_flat == 0 || line == Line::Literal) {
+          let at_start = state.string_count == state.string_count_at_last_hard_line;
+          if line.is_for_trivia() && (at_start || state.can_skip_break) {
+            if !at_start && state.groups.len() > 1 {
+              let next = state.groups.pop().unwrap();
+              state.groups.last().unwrap().broken.set(true);
+              state.groups.push(next);
             }
           } else {
-            break_parent(groups);
+            state.break_parent();
           }
           if line.is_hard_line() {
-            string_count_at_last_hard_line = string_count;
+            state.string_count_at_last_hard_line = state.string_count;
           }
         }
-        true
+        self.push(Op::Line(line));
+        *run_open = false;
       }
-      Doc::BreakParent => {
-        if force_flat == 0 {
-          break_parent(groups);
+      Doc::Trim
+      | Doc::Directive(_)
+      | Doc::LeadingComment(..)
+      | Doc::TrailingComment(..)
+      | Doc::Region(..) => {
+        self.leaf(doc);
+        *run_open = false;
+      }
+      _ => return false,
+    }
+    true
+  }
+
+  /// Walks the items of `concat` from `at` on, up to the first container, which it returns, with the rest on the
+  /// stack.
+  #[inline(always)]
+  fn propagate_items(
+    &mut self,
+    state: &mut Propagate<'a, '_>,
+    concat: &'a Concat<'a>,
+    mut at: u32,
+    stack: &mut Vec<Frame<'a>>,
+    run_open: &mut bool,
+  ) -> Option<Doc<'a>> {
+    let items = concat.items();
+    while let Some(item) = items.get(at as usize) {
+      let item = item.get();
+      at += 1;
+      if !self.propagate_leaf(state, item, run_open) {
+        if (at as usize) < items.len() {
+          stack.push(Frame::Items(concat, at));
         }
-        true
+        return Some(item);
       }
-      Doc::ForceFlat(_) => {
-        force_flat += 1;
-        true
-      }
-      _ => true,
+    }
+    None
+  }
+
+  /// `PropagateBreaks.RunOn`, which compiles `document` as it walks it. False if the ops it made may not be those of
+  /// the doc it leaves, which `compile` then makes again.
+  ///
+  /// The items of a concat are walked in place, rather than each pushed on the stack, which walks them in the same
+  /// order: only the containers among them change `forceFlat`, and they are done before the next item.
+  fn propagate_breaks(
+    &mut self,
+    document: Doc<'a>,
+    stack: &mut Vec<Frame<'a>>,
+    groups: &mut Vec<&'a Group<'a>>,
+  ) -> bool {
+    let mut state = Propagate {
+      groups,
+      force_flat: 0,
+      can_skip_break: false,
+      string_count: 0,
+      string_count_at_last_hard_line: 0,
     };
-
-    if !enter {
-      stack.pop();
-      on_exit(doc, &mut force_flat, &mut can_skip_break, groups, break_parent);
-      continue;
-    }
-
-    if matches!(doc, Doc::ForceFlat(_) | Doc::Group(_)) {
-      stack.push(Item::Exit);
-    } else {
-      stack.pop();
-    }
-
-    match doc {
-      Doc::Concat(concat) => {
-        let mut items = concat.items.borrow_mut();
-        for at in (0..items.len()).rev() {
-          if force_flat > 0
-            && let Doc::Line(line) = items[at]
-            && line != Line::Literal
+    let mut exact = true;
+    // Whether the last op is a run that the next text joins.
+    let mut run_open = false;
+    // The doc to walk next, before what is on the stack.
+    let mut next = Some(document);
+    loop {
+      let frame = match next.take() {
+        Some(doc) => Frame::Doc(doc),
+        None => match stack.pop() {
+          Some(frame) => frame,
+          None => break,
+        },
+      };
+      let doc = match frame {
+        Frame::Doc(doc) => doc,
+        Frame::Items(concat, at) => {
+          next = self.propagate_items(&mut state, concat, at, stack, &mut run_open);
+          continue;
+        }
+        Frame::ExitGroup(at) => {
+          state.can_skip_break = false;
+          let group = state.groups.pop().unwrap();
+          let is_broken = group.broken.get();
+          if is_broken {
+            state.break_parent();
+          }
+          self.close(at);
+          if let Op::Group { broken, .. } | Op::Conditional { broken, .. } =
+            &mut self.ops[at as usize]
           {
-            items[at] = Doc::Text(if line == Line::Soft { "" } else { " " });
+            *broken = is_broken;
           }
-          if !items[at].is_null() {
-            stack.push(Item::Doc(items[at]));
+          run_open = false;
+          continue;
+        }
+        Frame::ExitForceFlat(at) => {
+          state.force_flat -= 1;
+          self.close(at);
+          run_open = false;
+          continue;
+        }
+        Frame::Close(at) => {
+          self.close(at);
+          run_open = false;
+          continue;
+        }
+        Frame::Flat(at) => {
+          let offset = self.ops.len() as u32 - at;
+          if let Op::IfBreak { flat, .. } = &mut self.ops[at as usize] {
+            *flat = offset;
+          }
+          run_open = false;
+          continue;
+        }
+        Frame::Part(group, option, slot) => {
+          let at = self.push(Op::Part { len: 0 });
+          self.parts[slot as usize] = at;
+          if option == 0 {
+            self.parts[slot as usize - 1] = at;
+          }
+          stack.push(Frame::Close(at));
+          next = Some(group.options.unwrap()[option as usize]);
+          run_open = false;
+          continue;
+        }
+      };
+      if self.propagate_leaf(&mut state, doc, &mut run_open) {
+        continue;
+      }
+      match doc {
+        Doc::Concat(concat) => {
+          if state.force_flat > 0 {
+            for item in concat.items() {
+              if let Doc::Line(line) = item.get()
+                && line != Line::Literal
+              {
+                item.set(Doc::Text(if line == Line::Soft { "" } else { " " }));
+                // The ops made for it before have the line.
+                exact &= !concat.compiled.get();
+              }
+            }
+          }
+          concat.compiled.set(true);
+          next = self.propagate_items(&mut state, concat, 0, stack, &mut run_open);
+          continue;
+        }
+        Doc::Group(group) => {
+          state.can_skip_break = true;
+          state.groups.push(group);
+          let compiled = group.compiled.get();
+          if compiled != NONE {
+            // Visited: `OnExit` right away.
+            state.can_skip_break = false;
+            state.groups.pop();
+            if group.broken.get() {
+              state.break_parent();
+            }
+            self.push(Op::Ref(compiled));
+          } else {
+            let contents = group.contents.get();
+            match group.options {
+              None => {
+                let id = self.id(group.id);
+                let at = self.push(Op::Group { len: 0, id, broken: false });
+                group.compiled.set(at);
+                stack.push(Frame::ExitGroup(at));
+                next = Some(contents);
+              }
+              Some(options) => {
+                exact &= options[0] == contents;
+                let parts = self.reserve_parts(options.len());
+                let at = self.push(Op::Conditional { len: 0, parts, broken: false });
+                group.compiled.set(at);
+                stack.push(Frame::ExitGroup(at));
+                // Pushed in order, so the last is walked first, as in CSharpier.
+                for option in 0..options.len() as u32 {
+                  stack.push(Frame::Part(group, option, parts + 2 + option));
+                }
+              }
+            }
           }
         }
+        Doc::ForceFlat(contents) => {
+          state.force_flat += 1;
+          let at = self.push(Op::ForceFlat { len: 0 });
+          stack.push(Frame::ExitForceFlat(at));
+          next = Some(contents.get());
+        }
+        Doc::Indent(contents) => {
+          let at = self.push(Op::Indent { len: 0 });
+          stack.push(Frame::Close(at));
+          next = Some(contents.get());
+        }
+        Doc::IfBreak(if_break) => {
+          let id = self.id(if_break.id);
+          let at = self.push(Op::IfBreak { len: 0, flat: 0, id });
+          stack.push(Frame::Close(at));
+          stack.push(Frame::Doc(if_break.flat_contents));
+          stack.push(Frame::Flat(at));
+          next = Some(if_break.break_contents);
+        }
+        Doc::AlwaysFits(contents) => {
+          // `PropagateBreaks` doesn't look inside.
+          let at = self.push(Op::AlwaysFits { len: 0 });
+          exact &= self.compile(contents.get(), stack, false);
+          self.close(at);
+        }
+        _ => unreachable!(),
       }
-      Doc::IfBreak(if_break) => {
-        stack.push(Item::Doc(if_break.flat_contents));
-        stack.push(Item::Doc(if_break.break_contents));
-      }
-      Doc::Group(group) => match group.options {
-        Some(options) => {
-          for option in options {
-            stack.push(Item::Doc(*option));
+      run_open = false;
+    }
+    exact
+  }
+
+  /// Compiles `document` as it is, without `PropagateBreaks`, on top of `stack`. Groups are compiled again if
+  /// `again`, the whole doc after `propagate_breaks`; otherwise there must be none, as in trivia, or it returns false.
+  fn compile(&mut self, document: Doc<'a>, stack: &mut Vec<Frame<'a>>, again: bool) -> bool {
+    let base = stack.len();
+    let mut exact = true;
+    let mut run_open = false;
+    stack.push(Frame::Doc(document));
+    while stack.len() > base {
+      let doc = match stack.pop().unwrap() {
+        Frame::Doc(doc) => doc,
+        Frame::ExitGroup(at) | Frame::ExitForceFlat(at) | Frame::Close(at) => {
+          self.close(at);
+          run_open = false;
+          continue;
+        }
+        Frame::Items(..) => unreachable!(),
+        Frame::Flat(at) => {
+          let offset = self.ops.len() as u32 - at;
+          if let Op::IfBreak { flat, .. } = &mut self.ops[at as usize] {
+            *flat = offset;
+          }
+          run_open = false;
+          continue;
+        }
+        Frame::Part(group, option, slot) => {
+          let at = self.push(Op::Part { len: 0 });
+          self.parts[slot as usize] = at;
+          let options = group.options.unwrap();
+          let doc = match option {
+            NONE => {
+              // The contents, and the options that are the contents.
+              let contents = group.contents.get();
+              for (x, option) in options.iter().enumerate() {
+                if *option == contents {
+                  self.parts[slot as usize + 1 + x] = at;
+                }
+              }
+              contents
+            }
+            option => options[option as usize],
+          };
+          stack.push(Frame::Close(at));
+          stack.push(Frame::Doc(doc));
+          run_open = false;
+          continue;
+        }
+      };
+      match doc {
+        Doc::Null | Doc::BreakParent => continue,
+        Doc::Text(text) => {
+          self.text(text, run_open);
+          run_open = true;
+          continue;
+        }
+        Doc::Concat(concat) => {
+          for item in concat.items().iter().rev() {
+            if !item.get().is_null() {
+              stack.push(Frame::Doc(item.get()));
+            }
+          }
+          concat.compiled.set(true);
+          continue;
+        }
+        Doc::Group(group) if !again => {
+          exact = false;
+          stack.push(Frame::Doc(group.contents.get()));
+          continue;
+        }
+        Doc::Group(group) => {
+          // Marked with `AGAIN`, over the marks of `propagate_breaks`.
+          let compiled = group.compiled.get();
+          if compiled != NONE && compiled & AGAIN != 0 {
+            self.push(Op::Ref(compiled & !AGAIN));
+          } else {
+            let broken = group.broken.get();
+            let contents = group.contents.get();
+            match group.options {
+              None => {
+                let id = self.id(group.id);
+                let at = self.push(Op::Group { len: 0, id, broken });
+                group.compiled.set(at | AGAIN);
+                stack.push(Frame::Close(at));
+                stack.push(Frame::Doc(contents));
+              }
+              Some(options) => {
+                let parts = self.reserve_parts(options.len());
+                let at = self.push(Op::Conditional { len: 0, parts, broken });
+                group.compiled.set(at | AGAIN);
+                stack.push(Frame::Close(at));
+                for (x, option) in options.iter().enumerate().rev() {
+                  if *option != contents {
+                    stack.push(Frame::Part(group, x as u32, parts + 2 + x as u32));
+                  }
+                }
+                stack.push(Frame::Part(group, NONE, parts + 1));
+              }
+            }
           }
         }
-        None => stack.push(Item::Doc(group.contents.get())),
-      },
-      Doc::Indent(contents) | Doc::ForceFlat(contents) => stack.push(Item::Doc(contents.get())),
-      _ => {}
+        Doc::Indent(contents) => self.container(Op::Indent { len: 0 }, contents.get(), stack),
+        Doc::ForceFlat(contents) => self.container(Op::ForceFlat { len: 0 }, contents.get(), stack),
+        Doc::AlwaysFits(contents) => {
+          self.container(Op::AlwaysFits { len: 0 }, contents.get(), stack)
+        }
+        Doc::IfBreak(if_break) => {
+          let id = self.id(if_break.id);
+          let at = self.push(Op::IfBreak { len: 0, flat: 0, id });
+          stack.push(Frame::Close(at));
+          stack.push(Frame::Doc(if_break.flat_contents));
+          stack.push(Frame::Flat(at));
+          stack.push(Frame::Doc(if_break.break_contents));
+        }
+        Doc::Line(_)
+        | Doc::Trim
+        | Doc::Directive(_)
+        | Doc::LeadingComment(..)
+        | Doc::TrailingComment(..)
+        | Doc::Region(..) => self.leaf(doc),
+      }
+      run_open = false;
+    }
+    exact
+  }
+
+  fn container(&mut self, op: Op, contents: Doc<'a>, stack: &mut Vec<Frame<'a>>) {
+    let at = self.push(op);
+    stack.push(Frame::Close(at));
+    stack.push(Frame::Doc(contents));
+  }
+
+  /// The op at `at`, through a `Ref`, and how many ops to step over it.
+  fn op(&self, at: u32) -> (u32, Op, u32) {
+    match self.ops[at as usize] {
+      Op::Ref(target) => (target, self.ops[target as usize], 1),
+      op => (at, op, op.len()),
     }
   }
 
-  fn on_exit<'a>(
-    doc: Doc<'a>,
-    force_flat: &mut usize,
-    can_skip_break: &mut bool,
-    groups: &mut Vec<&'a Group<'a>>,
-    break_parent: fn(&[&Group<'_>]),
-  ) {
-    match doc {
-      Doc::ForceFlat(_) => *force_flat -= 1,
-      Doc::Group(_) => {
-        *can_skip_break = false;
-        let group = groups.pop().unwrap();
-        if group.broken.get() {
-          break_parent(groups);
-        }
-      }
-      _ => {}
-    }
+  /// The contents of the container at `at`.
+  fn contents(&self, at: u32) -> (u32, u32) {
+    (at + 1, at + self.ops[at as usize].len())
+  }
+
+  /// The contents of the `Part` in `parts[slot]`.
+  fn part(&self, slot: u32) -> (u32, u32) {
+    self.contents(self.parts[slot as usize])
   }
 }
+
+/// Marks a group that `compile` has compiled again.
+const AGAIN: u32 = 1 << 31;
 
 // ───────────────────────────── DocPrinter ─────────────────────────────
 
@@ -690,11 +1195,13 @@ enum Mode {
   ForceFlat,
 }
 
+/// Ops `start..end` to print in `mode`, CSharpier's `PrintCommand`.
 #[derive(Clone, Copy)]
-struct Command<'a> {
+struct Command {
+  start: u32,
+  end: u32,
   indent: u32,
   mode: Mode,
-  doc: Doc<'a>,
 }
 
 struct Indent {
@@ -742,11 +1249,12 @@ impl Indents {
 /// The buffers of the printer, kept between files.
 #[derive(Default)]
 struct Buffers {
-  propagate: Vec<Item<'static>>,
   groups: Vec<&'static Group<'static>>,
-  remaining: Vec<Command<'static>>,
-  scratch: Vec<Command<'static>>,
-  group_modes: FxHashMap<usize, Mode>,
+  frames: Vec<Frame<'static>>,
+  compiled: Compiled<'static>,
+  remaining: Vec<Command>,
+  scratch: Vec<Command>,
+  group_modes: Vec<Option<Mode>>,
   indents: Option<Indents>,
   region_indents: Vec<u32>,
 }
@@ -764,11 +1272,24 @@ fn recycle<T, U>(mut list: Vec<T>) -> Vec<U> {
 /// `DocPrinter.Print`: propagates breaks, then prints `document`.
 pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, output: &mut String) {
   let mut buffers = BUFFERS.take();
-  let mut stack = recycle(buffers.propagate);
+  let old = std::mem::take(&mut buffers.compiled);
+  let mut compiled = Compiled {
+    ops: old.ops,
+    runs: old.runs,
+    texts: recycle(old.texts),
+    parts: old.parts,
+    ids: old.ids,
+  };
+  compiled.clear();
+  let mut frames = recycle(buffers.frames);
   let mut groups = recycle(buffers.groups);
-  propagate_breaks_with(document, &mut stack, &mut groups);
-  buffers.propagate = recycle(stack);
+  if !compiled.propagate_breaks(document, &mut frames, &mut groups) {
+    compiled.clear();
+    compiled.compile(document, &mut frames, true);
+  }
+  buffers.frames = recycle(frames);
   buffers.groups = recycle(groups);
+
   let indents = match buffers.indents.take() {
     Some(indents)
       if indents.use_tabs == options.use_tabs && indents.size == options.indent_size =>
@@ -777,13 +1298,22 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, output: &mut String)
     }
     _ => Indents::new(options.use_tabs, options.indent_size),
   };
-  let mut remaining = recycle(buffers.remaining);
-  remaining.push(Command { indent: 0, mode: Mode::Break, doc: document });
-  buffers.group_modes.clear();
+  let mut remaining = std::mem::take(&mut buffers.remaining);
+  remaining.clear();
+  remaining.push(Command {
+    start: 0,
+    end: compiled.ops.len() as u32,
+    indent: 0,
+    mode: Mode::Break,
+  });
+  let mut group_modes = std::mem::take(&mut buffers.group_modes);
+  group_modes.clear();
+  group_modes.resize(compiled.ids.len(), None);
   buffers.region_indents.clear();
   let mut printer = Printer {
+    code: &compiled,
     remaining,
-    group_modes: std::mem::take(&mut buffers.group_modes),
+    group_modes,
     current_width: 0,
     output,
     should_remeasure: false,
@@ -792,17 +1322,16 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, output: &mut String)
     options,
     indents,
     region_indents: std::mem::take(&mut buffers.region_indents),
-    scratch: recycle(buffers.scratch),
+    scratch: std::mem::take(&mut buffers.scratch),
   };
   while let Some(command) = printer.remaining.pop() {
     printer.process(command);
   }
-  buffers.remaining = recycle(printer.remaining);
-  buffers.scratch = recycle(printer.scratch);
+  buffers.remaining = printer.remaining;
+  buffers.scratch = printer.scratch;
   buffers.group_modes = printer.group_modes;
   buffers.region_indents = printer.region_indents;
   buffers.indents = Some(printer.indents);
-  BUFFERS.set(buffers);
   let output = printer.output;
   let end = output.trim_end_matches(['\r', '\n']).len();
   output.truncate(end);
@@ -811,11 +1340,20 @@ pub fn print(document: Doc<'_>, options: &PrintOptions<'_>, output: &mut String)
     let start = output.len() - output.trim_start_matches(['\n', '\r']).len();
     output.drain(..start);
   }
+  buffers.compiled = Compiled {
+    ops: compiled.ops,
+    runs: compiled.runs,
+    texts: recycle(compiled.texts),
+    parts: compiled.parts,
+    ids: compiled.ids,
+  };
+  BUFFERS.set(buffers);
 }
 
 struct Printer<'a, 'o, 'e> {
-  remaining: Vec<Command<'a>>,
-  group_modes: FxHashMap<usize, Mode>,
+  code: &'o Compiled<'a>,
+  remaining: Vec<Command>,
+  group_modes: Vec<Option<Mode>>,
   current_width: isize,
   output: &'o mut String,
   should_remeasure: bool,
@@ -824,7 +1362,7 @@ struct Printer<'a, 'o, 'e> {
   options: &'o PrintOptions<'e>,
   indents: Indents,
   region_indents: Vec<u32>,
-  scratch: Vec<Command<'a>>,
+  scratch: Vec<Command>,
 }
 
 /// `TrimTrailingWhitespace`: the number of spaces and tabs it took off the end.
@@ -839,9 +1377,11 @@ fn ends_with_new_line_and_whitespace(output: &str) -> bool {
   output.trim_end_matches([' ', '\t']).ends_with('\n')
 }
 
-impl<'a> Printer<'a, '_, '_> {
-  fn push(&mut self, doc: Doc<'a>, mode: Mode, indent: u32) {
-    self.remaining.push(Command { indent, mode, doc });
+impl Printer<'_, '_, '_> {
+  fn push(&mut self, (start, end): (u32, u32), mode: Mode, indent: u32) {
+    if start < end {
+      self.remaining.push(Command { start, end, indent, mode });
+    }
   }
 
   fn indent_value(&self, indent: u32) -> &str {
@@ -852,73 +1392,77 @@ impl<'a> Printer<'a, '_, '_> {
     self.indents.list[indent as usize].length
   }
 
-  fn process(&mut self, command: Command<'a>) {
-    let Command { indent, mode, doc } = command;
-    match doc {
-      Doc::Null => {}
-      Doc::Text(text) | Doc::Directive(text) => self.process_string(text, indent),
-      Doc::Concat(concat) => {
-        let items = concat.items.borrow();
-        // Nothing prints for `Doc.Null` and empty strings.
-        for doc in items.iter().rev() {
-          if !matches!(doc, Doc::Null | Doc::Text("")) {
-            self.push(*doc, mode, indent);
+  /// Prints the ops of `command` up to the first container, which pushes the rest.
+  fn process(&mut self, command: Command) {
+    let Command { mut start, end, indent, mode } = command;
+    let code = self.code;
+    while start < end {
+      let (at, op, step) = code.op(start);
+      start += step;
+      match op {
+        Op::Text(run) => self.process_run(code.runs[run as usize], indent),
+        Op::Directive(text) => self.process_string(code.texts[text as usize], indent),
+        Op::Line(line) => self.process_line(line, mode, indent),
+        Op::Trim => {
+          self.current_width -= trim_trailing_whitespace(self.output) as isize;
+          self.new_line_next_string_value = false;
+        }
+        Op::LeadingComment(comment, kind) => {
+          trim_trailing_whitespace(self.output);
+          if (!self.output.is_empty() && !self.output.ends_with('\n'))
+            || self.new_line_next_string_value
+          {
+            self.output.push_str(self.options.end_of_line);
+          }
+          self.append_comment(code.texts[comment as usize], kind, indent);
+          self.current_width = self.indent_length(indent) as isize;
+          self.new_line_next_string_value = false;
+          self.skip_next_new_line = false;
+        }
+        Op::TrailingComment(comment) => {
+          trim_trailing_whitespace(self.output);
+          self.output.push(' ');
+          self.output.push_str(code.texts[comment as usize]);
+          self.current_width = self.indent_length(indent) as isize;
+          if mode != Mode::ForceFlat {
+            self.new_line_next_string_value = true;
+            self.skip_next_new_line = true;
           }
         }
-      }
-      Doc::Line(line) => self.process_line(line, mode, indent),
-      Doc::Group(group) => self.process_group(group, mode, indent),
-      Doc::Indent(contents) => {
-        let indent = self.indents.increase(indent);
-        self.push(contents.get(), mode, indent);
-      }
-      Doc::Trim => {
-        self.current_width -= trim_trailing_whitespace(self.output) as isize;
-        self.new_line_next_string_value = false;
-      }
-      Doc::IfBreak(if_break) => {
-        // CSharpier throws when an `IfBreak` comes before the group it targets; this can't.
-        let group_mode = match if_break.id {
-          Some(id) => self.group_modes.get(&(id.as_ptr() as usize)).copied().unwrap_or(mode),
-          None => mode,
-        };
-        let contents =
-          if group_mode == Mode::Break { if_break.break_contents } else { if_break.flat_contents };
-        self.push(contents, mode, indent);
-      }
-      Doc::BreakParent => {}
-      Doc::LeadingComment(comment, kind) => {
-        trim_trailing_whitespace(self.output);
-        if (!self.output.is_empty() && !self.output.ends_with('\n'))
-          || self.new_line_next_string_value
-        {
-          self.output.push_str(self.options.end_of_line);
+        Op::Region(text, is_end) => {
+          let at = if is_end { self.region_indents.pop().unwrap_or(indent) } else { indent };
+          self.output.push_str(&self.indents.list[at as usize].value);
+          if !is_end {
+            self.region_indents.push(indent);
+          }
+          self.output.push_str(code.texts[text as usize]);
         }
-        self.append_comment(comment, kind, indent);
-        self.current_width = self.indent_length(indent) as isize;
-        self.new_line_next_string_value = false;
-        self.skip_next_new_line = false;
-      }
-      Doc::TrailingComment(comment, _) => {
-        trim_trailing_whitespace(self.output);
-        self.output.push(' ');
-        self.output.push_str(comment);
-        self.current_width = self.indent_length(indent) as isize;
-        if mode != Mode::ForceFlat {
-          self.new_line_next_string_value = true;
-          self.skip_next_new_line = true;
+        _ => {
+          // What comes after the container, then the container: the commands that `fits` looks at after it.
+          self.push((start, end), mode, indent);
+          match op {
+            Op::Group { .. } | Op::Conditional { .. } => self.process_group(at, op, mode, indent),
+            Op::Indent { .. } => {
+              let indent = self.indents.increase(indent);
+              self.push(code.contents(at), mode, indent);
+            }
+            Op::IfBreak { len, flat, id } => {
+              // CSharpier throws when an `IfBreak` comes before the group it targets; this can't.
+              let group_mode = match id {
+                NONE => mode,
+                id => self.group_modes[id as usize].unwrap_or(mode),
+              };
+              let contents =
+                if group_mode == Mode::Break { (at + 1, at + flat) } else { (at + flat, at + len) };
+              self.push(contents, mode, indent);
+            }
+            Op::ForceFlat { .. } => self.push(code.contents(at), Mode::ForceFlat, indent),
+            Op::AlwaysFits { .. } | Op::Part { .. } => self.push(code.contents(at), mode, indent),
+            _ => unreachable!(),
+          }
+          return;
         }
       }
-      Doc::ForceFlat(contents) => self.push(contents.get(), Mode::ForceFlat, indent),
-      Doc::Region(text, is_end) => {
-        let at = if is_end { self.region_indents.pop().unwrap_or(indent) } else { indent };
-        self.output.push_str(&self.indents.list[at as usize].value);
-        if !is_end {
-          self.region_indents.push(indent);
-        }
-        self.output.push_str(text);
-      }
-      Doc::AlwaysFits(contents) => self.push(contents.get(), mode, indent),
     }
   }
 
@@ -958,6 +1502,22 @@ impl<'a> Printer<'a, '_, '_> {
         return;
       }
       self.output.push_str(self.options.end_of_line);
+    }
+  }
+
+  /// The texts of a run, each as `ProcessString` prints it.
+  fn process_run(&mut self, run: Run, indent: u32) {
+    let code = self.code;
+    let texts = &code.texts[run.first as usize..(run.first + run.count) as usize];
+    if !self.new_line_next_string_value {
+      for text in texts {
+        self.output.push_str(text);
+      }
+      self.current_width += run.width as isize;
+      return;
+    }
+    for text in texts {
+      self.process_string(text, indent);
     }
   }
 
@@ -1014,21 +1574,31 @@ impl<'a> Printer<'a, '_, '_> {
     }
   }
 
-  fn process_group(&mut self, group: &'a Group<'a>, mode: Mode, indent: u32) {
+  fn process_group(&mut self, at: u32, op: Op, mode: Mode, indent: u32) {
+    let code = self.code;
+    let (contents, broken, id) = match op {
+      Op::Group { id, broken, .. } => (code.contents(at), broken, id),
+      Op::Conditional { broken, parts, .. } => (code.part(parts + 1), broken, NONE),
+      _ => unreachable!(),
+    };
+    let (start, end) = contents;
     if matches!(mode, Mode::Flat | Mode::ForceFlat) && !self.should_remeasure {
-      self.push(group.contents.get(), if group.broken.get() { Mode::Break } else { mode }, indent);
+      let mode = if broken { Mode::Break } else { mode };
+      self.remaining.push(Command { start, end, indent, mode });
     } else {
       self.should_remeasure = false;
-      let mut possible = Command { indent, mode: Mode::Flat, doc: group.contents.get() };
-      if !group.broken.get() && self.fits(possible) {
+      let mut possible = Command { start, end, indent, mode: Mode::Flat };
+      if !broken && self.fits(possible) {
         self.remaining.push(possible);
-      } else if let Some(options) = group.options {
-        if group.broken.get() {
-          self.push(*options.last().unwrap(), Mode::Break, indent);
+      } else if let Op::Conditional { parts, .. } = op {
+        let count = code.parts[parts as usize];
+        if broken {
+          self.push(code.part(parts + 1 + count), Mode::Break, indent);
         } else {
           let mut found = false;
-          for option in &options[1..] {
-            possible = Command { indent, mode, doc: *option };
+          for option in 1..count {
+            let (start, end) = code.part(parts + 2 + option);
+            possible = Command { start, end, indent, mode };
             if !self.fits(possible) {
               continue;
             }
@@ -1041,17 +1611,17 @@ impl<'a> Printer<'a, '_, '_> {
           }
         }
       } else {
-        self.push(group.contents.get(), Mode::Break, indent);
+        self.remaining.push(Command { start, end, indent, mode: Mode::Break });
       }
     }
-    if let Some(id) = group.id {
-      let mode = self.remaining.last().unwrap().mode;
-      self.group_modes.insert(id.as_ptr() as usize, mode);
+    if id != NONE {
+      self.group_modes[id as usize] = Some(self.remaining.last().unwrap().mode);
     }
   }
 
   /// `DocFitter.Fits`.
-  fn fits(&mut self, next: Command<'a>) -> bool {
+  fn fits(&mut self, next: Command) -> bool {
+    let code = self.code;
     let mut remaining_width = self.options.width as isize - self.current_width;
     let mut scratch = std::mem::take(&mut self.scratch);
     scratch.clear();
@@ -1060,40 +1630,43 @@ impl<'a> Printer<'a, '_, '_> {
     let mut return_false_if_more_strings_found = false;
     scratch.push(next);
     let mut x = 0;
-    let result = loop {
-      if !(x < self.remaining.len() || !scratch.is_empty()) {
-        break remaining_width > 0;
-      }
+    let result = 'fits: loop {
+      let (at, op, mode) = loop {
+        match scratch.last_mut() {
+          Some(top) if top.start < top.end => {
+            let (at, op, step) = code.op(top.start);
+            top.start += step;
+            break (at, op, top.mode);
+          }
+          Some(_) => {
+            scratch.pop();
+          }
+          None if x < self.remaining.len() => {
+            x += 1;
+            scratch.push(self.remaining[self.remaining.len() - x]);
+          }
+          None => break 'fits remaining_width > 0,
+        }
+      };
       if remaining_width < 0 {
         break false;
       }
-      let Command { indent, mode, doc } = match scratch.pop() {
-        Some(command) => command,
-        None => {
-          x += 1;
-          self.remaining[self.remaining.len() - x]
-        }
-      };
-      match doc {
-        Doc::Null => {}
-        Doc::Directive(_) => continue,
-        Doc::Text(text) => {
+      match op {
+        Op::Directive(_) => {}
+        Op::Text(run) => {
           if return_false_if_more_strings_found {
             break false;
           }
-          output_length += text.len() as isize;
-          trailing_whitespace = trailing_whitespace_length(text, trailing_whitespace);
-          remaining_width -= width(text) as isize;
+          let run = code.runs[run as usize];
+          output_length += run.len as isize;
+          trailing_whitespace = if run.blank {
+            trailing_whitespace + run.trailing as isize
+          } else {
+            run.trailing as isize
+          };
+          remaining_width -= run.width as isize;
         }
-        Doc::Concat(concat) => {
-          let items = concat.items.borrow();
-          for doc in items.iter().rev() {
-            if !doc.is_null() {
-              scratch.push(Command { indent, mode, doc: *doc });
-            }
-          }
-        }
-        Doc::Line(line) => {
+        Op::Line(line) => {
           if matches!(mode, Mode::Flat | Mode::ForceFlat) {
             if line.is_for_trivia() {
               return_false_if_more_strings_found = false;
@@ -1109,59 +1682,58 @@ impl<'a> Printer<'a, '_, '_> {
             break true;
           }
         }
-        Doc::Group(group) => {
-          let group_mode = if group.broken.get() { Mode::Break } else { mode };
-          let contents = match group.options {
-            Some(options) if group_mode == Mode::Break => *options.last().unwrap(),
-            _ => group.contents.get(),
-          };
-          scratch.push(Command { indent, mode: group_mode, doc: contents });
-          if let Some(id) = group.id {
-            self.group_modes.insert(id.as_ptr() as usize, group_mode);
+        Op::Group { id, broken, .. } => {
+          let group_mode = if broken { Mode::Break } else { mode };
+          let (start, end) = code.contents(at);
+          scratch.push(Command { start, end, indent: 0, mode: group_mode });
+          if id != NONE {
+            self.group_modes[id as usize] = Some(group_mode);
           }
         }
-        Doc::Indent(contents) => {
-          let indent = self.indents.increase(indent);
-          scratch.push(Command { indent, mode, doc: contents.get() });
-        }
-        Doc::IfBreak(if_break) => {
-          let if_break_mode =
-            match if_break.id.and_then(|id| self.group_modes.get(&(id.as_ptr() as usize))) {
-              Some(mode) => *mode,
-              None => mode,
-            };
-          let contents = if if_break_mode == Mode::Break {
-            if_break.break_contents
-          } else {
-            if_break.flat_contents
+        Op::Conditional { broken, parts, .. } => {
+          let group_mode = if broken { Mode::Break } else { mode };
+          let part = match group_mode {
+            Mode::Break => parts + 1 + code.parts[parts as usize],
+            _ => parts + 1,
           };
-          scratch.push(Command { indent, mode, doc: contents });
+          let (start, end) = code.part(part);
+          scratch.push(Command { start, end, indent: 0, mode: group_mode });
         }
-        Doc::Trim => {
+        Op::Indent { .. } | Op::Part { .. } => {
+          let (start, end) = code.contents(at);
+          scratch.push(Command { start, end, indent: 0, mode });
+        }
+        Op::IfBreak { len, flat, id } => {
+          let if_break_mode = match id {
+            NONE => mode,
+            id => self.group_modes[id as usize].unwrap_or(mode),
+          };
+          let (start, end) =
+            if if_break_mode == Mode::Break { (at + 1, at + flat) } else { (at + flat, at + len) };
+          scratch.push(Command { start, end, indent: 0, mode });
+        }
+        Op::Trim => {
           output_length -= trailing_whitespace;
           remaining_width += trailing_whitespace;
           trailing_whitespace = 0;
         }
-        Doc::LeadingComment(..) | Doc::TrailingComment(..) => {
+        Op::LeadingComment(..) | Op::TrailingComment(..) => {
           if output_length > 0 && mode != Mode::ForceFlat {
             return_false_if_more_strings_found = true;
           }
         }
-        Doc::Region(..) => break false,
-        Doc::ForceFlat(contents) => {
-          scratch.push(Command { indent, mode: Mode::ForceFlat, doc: contents.get() })
+        Op::Region(..) => break false,
+        Op::ForceFlat { .. } => {
+          let (start, end) = code.contents(at);
+          scratch.push(Command { start, end, indent: 0, mode: Mode::ForceFlat });
         }
-        Doc::BreakParent | Doc::AlwaysFits(_) => {}
+        Op::AlwaysFits { .. } => {}
+        Op::Ref(_) => unreachable!(),
       }
     };
     self.scratch = scratch;
     result
   }
-}
-
-fn trailing_whitespace_length(value: &str, existing: isize) -> isize {
-  let length = value.bytes().rev().take_while(|it| matches!(it, b' ' | b'\t')).count();
-  if length == value.len() { existing + length as isize } else { length as isize }
 }
 
 // ───────────────────────────── DocSerializer ─────────────────────────────
@@ -1254,7 +1826,7 @@ fn serialize_into<'a>(doc: Doc<'a>, out: &mut String, indent: usize, parent: Opt
         Some(Doc::Indent(contents) | Doc::ForceFlat(contents)) => contents.get() == doc,
         _ => false,
       };
-      let items = concat.items.borrow();
+      let items = concat.items();
       if !skip {
         pad(out, indent);
         out.push_str("Doc.Concat(");
@@ -1263,7 +1835,7 @@ fn serialize_into<'a>(doc: Doc<'a>, out: &mut String, indent: usize, parent: Opt
         }
       }
       for (at, item) in items.iter().enumerate() {
-        serialize_into(*item, out, if skip { indent } else { indent + 1 }, None);
+        serialize_into(item.get(), out, if skip { indent } else { indent + 1 }, None);
         if at < items.len() - 1 {
           out.push_str(",\n");
         }

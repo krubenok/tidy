@@ -13,10 +13,10 @@ pub(crate) fn print<'a>(node: CompilationUnitSyntax<'a>, c: &mut Context<'a>) ->
     // Keeps a comment at the end of a file from adding blank lines each time.
     let previous_ends_with_two_lines =
       docs.last().and_then(|it| it.concat_items()).is_some_and(|it| {
-        let items = it.items.borrow();
+        let items = it.items();
         items.len() > 1
-          && items[items.len() - 1].is_hard_line()
-          && items[items.len() - 2].is_hard_line()
+          && items[items.len() - 1].get().is_hard_line()
+          && items[items.len() - 2].get().is_hard_line()
       });
     if let Some(list) = final_trivia.concat_items()
       && list.len() > 1

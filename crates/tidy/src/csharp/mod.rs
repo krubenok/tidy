@@ -156,6 +156,18 @@ pub mod bench {
     print::print(tree, &print, output)
   }
 
+  /// Parses and prints `text` once, without the passes for preprocessor symbols, reusing its buffers.
+  pub fn format_once(text: &str, options: &Options) -> Result<(), Error> {
+    thread_local! {
+      static STATE: std::cell::RefCell<(Tree, String)> = std::cell::RefCell::default();
+    }
+    STATE.with_borrow_mut(|(tree, output)| {
+      parse::parse(text, &[], tree)?;
+      output.clear();
+      print::print(tree, &print_options(options, text), output)
+    })
+  }
+
   /// The doc of a tree in the text form, as CSharpier's `DocSerializer` writes it.
   pub fn doc_dump(dump: &str) -> Result<String, String> {
     let tree = Tree::load(dump)?;

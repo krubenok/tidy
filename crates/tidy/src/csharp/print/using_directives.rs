@@ -5,7 +5,7 @@ use super::syntax_node_extensions::using_name;
 use std::cmp::Ordering;
 
 struct UsingData<'a> {
-  leading_trivia: Doc<'a>,
+  leading_trivia: Docs<'a>,
   using: Option<UsingDirectiveSyntax<'a>>,
   should_format: bool,
 }
@@ -14,12 +14,10 @@ pub(crate) fn print_with_sorting<'a>(
   usings: SyntaxList<'a, UsingDirectiveSyntax<'a>>,
   c: &mut Context<'a>,
   print_extra_lines: bool,
-) -> Doc<'a> {
+) {
   if usings.is_empty() {
-    return Doc::Null;
+    return c.null();
   }
-  let d = c.d;
-  let mut docs = d.vec(usings.len() * 3 + 1);
   let mut using_list: std::collections::VecDeque<UsingDirectiveSyntax<'a>> =
     usings.iter().collect();
 
@@ -68,45 +66,47 @@ pub(crate) fn print_with_sorting<'a>(
     start: leading_trivia.start + start as u32,
     end: leading_trivia.start + end as u32,
   };
-  docs.push(token::print_leading_trivia_list(range(initial_comments), c));
-  if keep_usings_until_end_if {
-    while let Some(first_using) = using_list.pop_front() {
-      if first_using.0 != first.0 {
-        docs.push(token::print_leading_trivia_list(first_using.leading_trivia(), c));
-      }
-      docs.push(using_directive::print(first_using, c, true));
-      if first_using.leading_trivia().any(SyntaxKind::EndIfDirectiveTrivia) {
-        break;
+  c.concat(|c| {
+    let initial = token::print_leading_trivia_list(range(initial_comments), c);
+    token::emit_list(&initial, c);
+    if keep_usings_until_end_if {
+      while let Some(first_using) = using_list.pop_front() {
+        if first_using.0 != first.0 {
+          let trivia = token::print_leading_trivia_list(first_using.leading_trivia(), c);
+          token::emit_list(&trivia, c);
+        }
+        using_directive::print(first_using, c, true);
+        if first_using.leading_trivia().any(SyntaxKind::EndIfDirectiveTrivia) {
+          break;
+        }
       }
     }
-  }
 
-  let mut is_first = true;
-  let mut prev_should_format = true;
-  for group in group_usings(using_list.make_contiguous(), range(trivia_within_if), c) {
-    for using_data in group {
-      if !is_first && (using_data.should_format || prev_should_format) {
-        docs.push(Doc::HARD_LINE);
+    let mut is_first = true;
+    let mut prev_should_format = true;
+    for group in group_usings(using_list.make_contiguous(), range(trivia_within_if), c) {
+      for using_data in group {
+        if !is_first && (using_data.should_format || prev_should_format) {
+          c.hard_line();
+        }
+        prev_should_format = using_data.should_format;
+        if !using_data.leading_trivia.is_empty() && using_data.should_format {
+          token::emit_list(&using_data.leading_trivia, c);
+        }
+        if let Some(using) = using_data.using {
+          if using_data.should_format {
+            using_directive::print(using, c, print_extra_lines);
+          } else {
+            let mut code = String::new();
+            csharpier_ignore::print_without_formatting(using.0, c, &mut code);
+            c.text(&code);
+          }
+        }
+        is_first = false;
       }
-      prev_should_format = using_data.should_format;
-      if !using_data.leading_trivia.is_null() && using_data.should_format {
-        docs.push(using_data.leading_trivia);
-      }
-      if let Some(using) = using_data.using {
-        docs.push(if using_data.should_format {
-          using_directive::print(using, c, print_extra_lines)
-        } else {
-          let mut code = String::new();
-          csharpier_ignore::print_without_formatting(using.0, c, &mut code);
-          Doc::Text(d.str(&code))
-        });
-      }
-      is_first = false;
     }
-  }
-  d.concat_vec(docs)
+  })
 }
-
 /// `GroupUsings`: global `System` usings, global usings, global aliases, `System` usings, `alias::` usings, other
 /// usings, static `System` usings, static usings, aliases, then those in `#if`s or ignored, as they are.
 fn group_usings<'a>(
@@ -176,7 +176,7 @@ fn group_usings<'a>(
       leading_trivia: if !open_if_or_ignore {
         print_leading_trivia(using_directive, c)
       } else {
-        Doc::Null
+        c.vec(0)
       },
       should_format,
     };

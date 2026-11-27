@@ -82,7 +82,11 @@ fn parse_with(
   lexer.dirs.tree = std::mem::take(&mut buffers.structures);
   lexer.dirs.tree.clear();
   lexer.dirs.placed = std::mem::take(&mut buffers.placed);
+  #[cfg(tidy_bench)]
+  let start = std::time::Instant::now();
   let lexed = lexer.run();
+  #[cfg(tidy_bench)]
+  super::profile::lap(4, start);
   buffers.tokens = std::mem::take(&mut lexer.tokens);
   buffers.structures = std::mem::take(&mut lexer.dirs.tree);
   buffers.placed = std::mem::take(&mut lexer.dirs.placed);

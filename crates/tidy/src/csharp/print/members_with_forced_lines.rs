@@ -26,17 +26,16 @@ impl<'a> Members<'a> {
   }
 }
 
+/// Writes the docs of the members, each a doc of the list around them.
 pub(crate) fn print<'a>(
   node: Node<'a>,
   members: Members<'a>,
   c: &mut Context<'a>,
   skip_first_hard_line: bool,
-) -> BumpVec<'a, Doc<'a>> {
-  let d = c.d;
+) {
   let count = members.len();
-  let mut result = d.vec(count * 3 + 1);
   if !skip_first_hard_line {
-    result.push(Doc::HARD_LINE);
+    c.hard_line();
   }
   let mut unformatted_code: Option<String> = None;
   let mut print_unformatted = false;
@@ -50,7 +49,7 @@ pub(crate) fn print<'a>(
       && token::has_leading_comment_matching(leading_trivia, csharpier_ignore::is_ignore_end)
     {
       skip_adding_line_because_ignore_ended = true;
-      result.push(Doc::Text(d.str(dotnet_trim(unformatted_code.as_deref().unwrap_or_default()))));
+      c.text(dotnet_trim(unformatted_code.as_deref().unwrap_or_default()));
       if let Some(code) = &mut unformatted_code {
         code.clear();
       }
@@ -59,8 +58,8 @@ pub(crate) fn print<'a>(
       && token::has_leading_comment_matching(leading_trivia, csharpier_ignore::is_ignore_start)
     {
       if !print_unformatted && member_index > 0 {
-        result.push(Doc::HARD_LINE);
-        result.push(extra_new_lines::print(member));
+        c.hard_line();
+        c.emit(extra_new_lines::print(member));
       }
       print_unformatted = true;
     }
@@ -103,10 +102,10 @@ pub(crate) fn print<'a>(
 
     if member_index == 0 {
       last_member_forced_blank_line = blank_line_is_forced;
-      result.push(node::print(member, c));
+      node::print(member, c);
       let separator = separator_if_needed(node, members, member_index, c);
       if !separator.is_null() {
-        result.push(separator);
+        c.emit(separator);
       }
       continue;
     }
@@ -157,12 +156,12 @@ pub(crate) fn print<'a>(
     }
 
     if print_extra_new_lines {
-      result.push(extra_new_lines::print(member));
+      c.emit(extra_new_lines::print(member));
     } else if add_blank_line
       && !trivia_contains_end_if_or_region
       && !skip_adding_line_because_ignore_ended
     {
-      result.push(Doc::HARD_LINE);
+      c.hard_line();
     }
 
     // A line after directives but before the comments of a member. `Token` prints the directives.
@@ -182,10 +181,10 @@ pub(crate) fn print<'a>(
 
     // This comes first: it puts a trailing comma before a trailing comment.
     let separator = separator_if_needed(node, members, member_index, c);
-    result.push(Doc::HARD_LINE);
-    result.push(node::print(member, c));
+    c.hard_line();
+    node::print(member, c);
     if !separator.is_null() {
-      result.push(separator);
+      c.emit(separator);
     }
 
     last_member_forced_blank_line = blank_line_is_forced;
@@ -194,9 +193,8 @@ pub(crate) fn print<'a>(
   if let Some(code) = unformatted_code
     && !code.is_empty()
   {
-    result.push(Doc::Text(d.str(dotnet_trim(&code))));
+    c.text(dotnet_trim(&code));
   }
-  result
 }
 
 fn is_comment(kind: SyntaxKind) -> bool {
@@ -209,7 +207,7 @@ fn is_comment(kind: SyntaxKind) -> bool {
   )
 }
 
-/// `GetSeparatorIfNeeded`.
+/// `GetSeparatorIfNeeded`, to place after the member.
 fn separator_if_needed<'a>(
   node: Node<'a>,
   members: Members<'a>,
@@ -218,7 +216,7 @@ fn separator_if_needed<'a>(
 ) -> Doc<'a> {
   let Members::Separated(list) = members else { return Doc::Null };
   if member_index < list.separator_count() {
-    return token::print(list.separator(member_index), c);
+    return token::doc(list.separator(member_index), c);
   }
   if node.kind() == SyntaxKind::EnumDeclaration {
     let close_brace_token = EnumDeclarationSyntax(node).close_brace_token();
@@ -227,7 +225,13 @@ fn separator_if_needed<'a>(
         let comma = trailing_comma::print(close_brace_token, true, c);
         c.state.trailing_comma = Some((comment, comma));
       }
-      None => return trailing_comma::print(close_brace_token, false, c),
+      None => {
+        let comma = trailing_comma::print(close_brace_token, false, c);
+        if let trailing_comma::Comma::Null = comma {
+          return Doc::Null;
+        }
+        return c.piece(|c| trailing_comma::emit(comma, c));
+      }
     }
   }
   Doc::Null

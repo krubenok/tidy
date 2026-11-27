@@ -6,9 +6,9 @@ pub(crate) fn print<'a>(
   node: Node<'a>,
   attribute_lists: SyntaxList<'a, AttributeListSyntax<'a>>,
   c: &mut Context<'a>,
-) -> Doc<'a> {
+) {
   if attribute_lists.is_empty() {
-    return Doc::Null;
+    return c.null();
   }
   let separator = if matches!(
     node.kind(),
@@ -19,18 +19,22 @@ pub(crate) fn print<'a>(
   } else {
     Doc::HARD_LINE
   };
-  let d = c.d;
-  let mut printed = d.vec(attribute_lists.len() * 2);
-  for (index, list) in attribute_lists.iter().enumerate() {
-    if index != 0 {
-      printed.push(separator);
-    }
-    printed.push(attribute_list::print(list, c));
-  }
-  let printed_lists = d.concat_vec(printed);
+  let printed_lists = |c: &mut Context<'a>| {
+    c.concat(|c| {
+      for (index, list) in attribute_lists.iter().enumerate() {
+        if index != 0 {
+          c.emit(separator);
+        }
+        attribute_list::print(list, c);
+      }
+    })
+  };
   if matches!(node.kind(), SyntaxKind::Parameter | SyntaxKind::TypeParameter) {
-    printed_lists
+    printed_lists(c)
   } else {
-    d.concat([printed_lists, separator])
+    c.concat(|c| {
+      printed_lists(c);
+      c.emit(separator);
+    })
   }
 }

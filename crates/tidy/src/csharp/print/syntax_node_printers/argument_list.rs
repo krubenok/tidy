@@ -4,10 +4,23 @@ use super::super::prelude::*;
 
 use super::super::syntax_node_extensions::utf16_len;
 
-pub(crate) fn print<'a>(node: ArgumentListSyntax<'a>, c: &mut Context<'a>) -> Doc<'a> {
-  let d = c.d;
-  // Indents the first argument list of a chain of calls.
-  let indent = node.parent().is_some_and(|parent| {
+pub(crate) fn print<'a>(node: ArgumentListSyntax<'a>, c: &mut Context<'a>) {
+  let indent = is_indented(node);
+  c.group(|c| {
+    c.indent_if(indent, |c| {
+      argument_list_like_syntax::print(
+        node.open_paren_token(),
+        node.arguments(),
+        node.close_paren_token(),
+        c,
+      )
+    })
+  })
+}
+
+/// Whether its doc is a group of an indent: the first argument list of a chain of calls is indented.
+pub(crate) fn is_indented(node: ArgumentListSyntax<'_>) -> bool {
+  node.parent().is_some_and(|parent| {
     parent.kind() == SyntaxKind::InvocationExpression
       && is_short_start(InvocationExpressionSyntax(parent).expression())
       && parent.parent().is_some_and(|grandparent| {
@@ -18,14 +31,7 @@ pub(crate) fn print<'a>(node: ArgumentListSyntax<'a>, c: &mut Context<'a>) -> Do
               .and_then(Node::parent)
               .is_some_and(|it| it.kind() == SyntaxKind::InvocationExpression))
       })
-  });
-  let arguments = argument_list_like_syntax::print(
-    node.open_paren_token(),
-    node.arguments(),
-    node.close_paren_token(),
-    c,
-  );
-  d.group(d.indent_if(indent, arguments))
+  })
 }
 
 fn is_short_start(expression: Node<'_>) -> bool {

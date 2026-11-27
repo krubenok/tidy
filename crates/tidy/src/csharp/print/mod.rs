@@ -21,10 +21,11 @@ mod trailing_comma;
 mod unhandled_node;
 mod using_directives;
 
-use super::doc::{self, Doc, Docs, GroupId, PrintOptions};
+use super::doc::{self, Doc, GroupId, Kind, Line, PrintOptions, Stream};
 use super::syntax::{Tree, Trivia};
 use crate::Error;
 use bumpalo::Bump;
+use bumpalo::collections::Vec as BumpVec;
 #[cfg(tidy_bench)]
 use rustc_hash::FxHashMap;
 
@@ -59,15 +60,23 @@ fn print_in(
   options: &PrintOptions<'_>,
   output: &mut String,
 ) -> Result<(), Error> {
-  let mut context = Context::new(Docs::new(bump), options.end_of_line, tree.text());
-  let document = node::print(tree.root(), &mut context);
+  // Texts come from the text and the printers, which are ASCII.
+  let stream = doc::stream(tree.text().is_ascii());
+  let mut context = Context::new(bump, stream, options.end_of_line, tree.text());
+  #[cfg(tidy_bench)]
+  let start = std::time::Instant::now();
+  node::print(tree.root(), &mut context);
+  #[cfg(tidy_bench)]
+  super::profile::lap(1, start);
   if context.state.too_deep {
     return Err(Error::TooDeep);
   }
-  // Texts come from the text and the printers, which are ASCII.
-  doc::print(document, options, tree.text().is_ascii(), output);
+  #[cfg(tidy_bench)]
+  super::profile::count(13, context.out.missed as u64);
+  doc::print(context.out, options, output);
   Ok(())
 }
+
 /// The doc of `tree`, as CSharpier's `DocSerializer` writes it for `IncludeDocTree`: after printing, which turns the
 /// lines in `ForceFlat` into spaces.
 #[cfg(tidy_bench)]
@@ -78,15 +87,17 @@ pub(crate) fn serialize(tree: &Tree) -> String {
     Some(at) if text[..at].ends_with('\r') => "\r\n",
     _ => "\n",
   };
-  let mut context = Context::new_with_names(Docs::new(&bump), line_ending, text);
-  let document = node::print(tree.root(), &mut context);
-  doc::propagate_breaks(document);
-  doc::serialize(document, context.group_names.as_deref().unwrap_or(&[]))
+  let mut context = Context::new(&bump, doc::marked_stream(), line_ending, text);
+  context.group_names = Some(Vec::new());
+  node::print(tree.root(), &mut context);
+  let names = context.group_names.take().unwrap_or_default();
+  doc::serialize(context.out, &names)
 }
 
-/// CSharpier's `CSharpPrintingContext`.
+/// CSharpier's `CSharpPrintingContext`, and the stream that the printers write.
 pub(crate) struct Context<'a> {
-  pub d: Docs<'a>,
+  pub bump: &'a Bump,
+  pub out: Stream,
   /// `LineEnding`.
   pub line_ending: &'a str,
   pub state: State<'a>,
@@ -110,14 +121,15 @@ pub(crate) struct State<'a> {
   pub next_trivia_needs_line: bool,
   pub in_interpolated_string: bool,
   /// `TrailingComma`: a trailing comment, and the comma to print before it.
-  pub trailing_comma: Option<(Trivia<'a>, Doc<'a>)>,
+  pub trailing_comma: Option<(Trivia<'a>, trailing_comma::Comma)>,
 }
 
 impl<'a> Context<'a> {
-  fn new(d: Docs<'a>, line_ending: &str, text: &str) -> Self {
+  fn new(bump: &'a Bump, out: Stream, line_ending: &str, text: &str) -> Self {
     Context {
-      d,
-      line_ending: d.str(line_ending),
+      bump,
+      out,
+      line_ending: bump.alloc_str(line_ending),
       state: State::default(),
       ignores: text.contains("csharpier-ignore"),
       next_id: 0,
@@ -130,13 +142,215 @@ impl<'a> Context<'a> {
     }
   }
 
-  #[cfg(tidy_bench)]
-  fn new_with_names(d: Docs<'a>, line_ending: &str, text: &str) -> Self {
-    let mut c = Self::new(d, line_ending, text);
-    c.group_names = Some(Vec::new());
-    c
+  /// A copy of `text` in the arena.
+  pub fn str(&self, text: &str) -> &'a str {
+    self.bump.alloc_str(text)
   }
 
+  /// An empty list in the arena.
+  pub fn vec<T>(&self, capacity: usize) -> BumpVec<'a, T> {
+    BumpVec::with_capacity_in(capacity, self.bump)
+  }
+
+  // ───── leaves ─────
+
+  /// `StringDoc`.
+  #[inline]
+  pub fn text(&mut self, text: &str) {
+    self.out.text(text);
+  }
+
+  /// `Doc.Null`.
+  #[inline]
+  pub fn null(&mut self) {
+    self.out.null();
+  }
+
+  /// `Doc.Line`.
+  #[inline]
+  pub fn line(&mut self) {
+    self.out.line(Line::Line);
+  }
+
+  /// `Doc.SoftLine`.
+  #[inline]
+  pub fn soft_line(&mut self) {
+    self.out.line(Line::Soft);
+  }
+
+  /// `Doc.HardLine`.
+  #[inline]
+  pub fn hard_line(&mut self) {
+    self.out.line(Line::Hard);
+  }
+
+  /// A leaf doc, or a piece, again.
+  #[inline]
+  pub fn emit(&mut self, doc: Doc<'_>) {
+    self.out.emit(doc);
+  }
+
+  /// Leaf docs, or pieces.
+  pub fn emit_all(&mut self, docs: &[Doc<'_>]) {
+    for doc in docs {
+      self.out.emit(*doc);
+    }
+  }
+
+  pub fn break_parent(&mut self) {
+    self.out.break_parent();
+  }
+
+  // ───── containers ─────
+
+  /// `Doc.Concat`: what `f` writes, none of which is `Doc.Null` and one of which is itself.
+  #[inline]
+  pub fn concat<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+    let begun = self.out.open_concat(Kind::Concat);
+    let result = f(self);
+    self.out.close_concat(begun);
+    result
+  }
+
+  /// A concat that stays one when CSharpier removes its items.
+  pub fn kept_concat<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+    let begun = self.out.open_concat(Kind::Kept);
+    let result = f(self);
+    self.out.close_concat(begun);
+    result
+  }
+
+  /// `Doc.Group` of what `f` writes.
+  #[inline]
+  pub fn group<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+    self.group_with_id(GroupId::NONE, f)
+  }
+
+  /// `Doc.GroupWithId`.
+  #[inline]
+  pub fn group_with_id<R>(&mut self, id: GroupId, f: impl FnOnce(&mut Self) -> R) -> R {
+    let open = self.out.open_group(id);
+    let result = f(self);
+    self.out.close_group(open);
+    result
+  }
+
+  /// `Doc.Indent`.
+  #[inline]
+  pub fn indent<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+    let open = self.out.open_indent();
+    let result = f(self);
+    self.out.close_indent(open);
+    result
+  }
+
+  /// `Doc.IndentIf`.
+  #[inline]
+  pub fn indent_if<R>(&mut self, condition: bool, f: impl FnOnce(&mut Self) -> R) -> R {
+    if condition { self.indent(f) } else { f(self) }
+  }
+
+  /// `Doc.IfBreak(breakContents, flatContents, groupId)`.
+  pub fn if_break(
+    &mut self,
+    id: GroupId,
+    break_contents: impl FnOnce(&mut Self),
+    flat_contents: impl FnOnce(&mut Self),
+  ) {
+    let open = self.out.open_if_break(id);
+    break_contents(self);
+    let open = self.out.flat(open);
+    flat_contents(self);
+    self.out.close_if_break(open);
+  }
+
+  /// `Doc.IndentIfBreak`.
+  pub fn indent_if_break<R>(&mut self, id: GroupId, f: impl FnOnce(&mut Self) -> R) -> R {
+    let open = self.out.open_indent_if_break(id);
+    let result = f(self);
+    self.out.close_indent_if_break(open);
+    result
+  }
+
+  /// `Doc.ForceFlat`.
+  pub fn force_flat<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+    let open = self.out.open_force_flat();
+    let result = f(self);
+    self.out.close_force_flat(open);
+    result
+  }
+
+  /// `Doc.AlwaysFits`.
+  pub fn always_fits<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+    let open = self.out.open_always_fits();
+    let result = f(self);
+    self.out.close_always_fits(open);
+    result
+  }
+
+  /// `Doc.ConditionalGroup`: each option is an `option`.
+  pub fn conditional_group(&mut self, f: impl FnOnce(&mut Self)) {
+    let at = self.out.open_conditional();
+    f(self);
+    self.out.close_conditional(at);
+  }
+
+  /// An option of a conditional group.
+  pub fn option(&mut self, f: impl FnOnce(&mut Self)) {
+    let open = self.out.open_part();
+    f(self);
+    self.out.close_part(open);
+  }
+
+  /// The doc that `f` writes, to the side: a piece to `emit` later, once or more.
+  pub fn piece(&mut self, f: impl FnOnce(&mut Self)) -> Doc<'a> {
+    let open = self.out.open_piece();
+    f(self);
+    Doc::Piece(self.out.close_piece(open))
+  }
+
+  /// A piece written in a `ForceFlat`, whose lines it may turn into texts.
+  pub fn flat_piece(&mut self, f: impl FnOnce(&mut Self)) -> Doc<'a> {
+    let open = self.out.open_flat_piece();
+    f(self);
+    Doc::Piece(self.out.close_flat_piece(open))
+  }
+
+  /// Where tidy prints a token out of CSharpier's order, which prints the same unless a token is to take the line
+  /// that `NextTriviaNeedsLine` asks for: the oracle counts those.
+  #[inline]
+  pub fn check_order(&self) {
+    #[cfg(tidy_bench)]
+    if self.state.next_trivia_needs_line {
+      super::profile::count(12, 1);
+    }
+  }
+
+  /// `DocUtilities.ContainsBreak`.
+  pub fn contains_break(&self, doc: Doc<'_>) -> bool {
+    match doc {
+      Doc::Piece(piece) => self.out.contains_break(piece),
+      Doc::Line(line) => line.is_hard(),
+      Doc::BreakParent => true,
+      _ => false,
+    }
+  }
+
+  /// `DocUtilities.RemoveInitialDoubleHardLine` of the doc that `f` writes.
+  pub fn remove_initial_double_hard_line<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+    let begun = self.out.begin_scan(false);
+    let result = f(self);
+    self.out.end_scan(begun);
+    result
+  }
+
+  /// `DocUtilities.RemoveInitialDoubleHardLine` of a list of docs, which `f` writes, and then `Doc.Concat` of them.
+  pub fn remove_initial_double_hard_line_list<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+    let begun = self.out.begin_scan(true);
+    let result = f(self);
+    self.out.end_scan(begun);
+    result
+  }
   /// `GroupFor`: `value` with a number, `"LambdaArguments #2"`.
   #[inline]
   pub fn group_for(&mut self, value: &'static str) -> GroupId {
@@ -147,7 +361,7 @@ impl<'a> Context<'a> {
       let number = self.group_numbers.entry(value).or_default();
       *number += 1;
       let number = *number;
-      let name = Self::numbered(self.d.bump, value, " #", number);
+      let name = Self::numbered(self.bump, value, " #", number);
       names.push(name);
     }
     let _ = value;
@@ -184,7 +398,7 @@ impl<'a> Context<'a> {
     #[cfg(tidy_bench)]
     if let Some(names) = &mut self.group_names {
       self.next_group += 1;
-      let name = Self::numbered(self.d.bump, prefix, "Group_", self.next_group);
+      let name = Self::numbered(self.bump, prefix, "Group_", self.next_group);
       names.push(name);
     }
     let _ = prefix;
@@ -194,10 +408,7 @@ impl<'a> Context<'a> {
 
 /// What the printers use.
 mod prelude {
-  pub(super) use super::super::doc::{
-    Doc, GroupId, contains_break, dotnet_trim, remove_initial_double_hard_line,
-    remove_initial_double_hard_line_list,
-  };
+  pub(super) use super::super::doc::{CommentType, Doc, Docs, GroupId, Line, dotnet_trim};
   pub(super) use super::super::syntax::{
     Node, SeparatedList, SyntaxKind, SyntaxList, Token, TokenList, Trivia, TriviaList, Typed,
     nodes, nodes::*,
@@ -209,6 +420,5 @@ mod prelude {
     namespace_like_printer, node, optional_braces, right_hand_side, separated_syntax_list, token,
     trailing_comma, unhandled_node, using_directives,
   };
-  pub(super) use bumpalo::collections::Vec as BumpVec;
   pub(super) use smallvec::SmallVec;
 }

@@ -3,20 +3,14 @@
 use super::members_with_forced_lines::Members;
 use super::prelude::*;
 
-pub(crate) fn print_namespace<'a>(
-  node: BaseNamespaceDeclarationSyntax<'a>,
-  docs: &mut BumpVec<'a, Doc<'a>>,
-  c: &mut Context<'a>,
-) {
-  print(node.0, node.externs(), node.usings(), node.members(), docs, c);
+/// Writes the docs of a namespace, each a doc of the list around them.
+pub(crate) fn print_namespace<'a>(node: BaseNamespaceDeclarationSyntax<'a>, c: &mut Context<'a>) {
+  print(node.0, node.externs(), node.usings(), node.members(), c);
 }
 
-pub(crate) fn print_compilation_unit<'a>(
-  node: CompilationUnitSyntax<'a>,
-  docs: &mut BumpVec<'a, Doc<'a>>,
-  c: &mut Context<'a>,
-) {
-  print(node.0, node.externs(), node.usings(), node.members(), docs, c);
+/// Writes the docs of a compilation unit, each a doc of the list around them.
+pub(crate) fn print_compilation_unit<'a>(node: CompilationUnitSyntax<'a>, c: &mut Context<'a>) {
+  print(node.0, node.externs(), node.usings(), node.members(), c);
 }
 
 fn print<'a>(
@@ -24,26 +18,24 @@ fn print<'a>(
   externs: SyntaxList<'a, ExternAliasDirectiveSyntax<'a>>,
   usings: SyntaxList<'a, UsingDirectiveSyntax<'a>>,
   members: SyntaxList<'a, MemberDeclarationSyntax<'a>>,
-  docs: &mut BumpVec<'a, Doc<'a>>,
   c: &mut Context<'a>,
 ) {
-  let d = c.d;
   if !externs.is_empty() {
-    let mut printed = d.vec(externs.len() * 2);
-    for (index, extern_alias) in externs.iter().enumerate() {
-      if index != 0 {
-        printed.push(Doc::HARD_LINE);
+    c.concat(|c| {
+      for (index, extern_alias) in externs.iter().enumerate() {
+        if index != 0 {
+          c.hard_line();
+        }
+        extern_alias_directive::print(extern_alias, c, index != 0);
       }
-      printed.push(extern_alias_directive::print(extern_alias, c, index != 0));
-    }
-    docs.push(d.concat_vec(printed));
+    });
   }
 
   if !usings.is_empty() {
     if !externs.is_empty() {
-      docs.push(Doc::HARD_LINE);
+      c.hard_line();
     }
-    docs.push(using_directives::print_with_sorting(usings, c, !externs.is_empty()));
+    using_directives::print_with_sorting(usings, c, !externs.is_empty());
   }
 
   let attribute_lists = (node.kind() == SyntaxKind::CompilationUnit)
@@ -53,14 +45,14 @@ fn print<'a>(
   if let Some(attribute_lists) = attribute_lists {
     if !externs.is_empty() || !usings.is_empty() {
       let first = attribute_lists.get(0);
-      docs.push(if first.leading_trivia().any_directive() {
+      c.emit(if first.leading_trivia().any_directive() {
         extra_new_lines::print(first.0)
       } else {
         Doc::HARD_LINE
       });
     }
-    docs.push(Doc::HARD_LINE);
-    docs.push(attribute_lists::print(node, attribute_lists, c));
+    c.hard_line();
+    attribute_lists::print(node, attribute_lists, c);
   }
 
   if members.is_empty() {
@@ -73,18 +65,17 @@ fn print<'a>(
     if directives.peek().is_some() {
       let all_end_if = directives.all(|it| it.kind() == SyntaxKind::EndIfDirectiveTrivia);
       if (!is_compilation_unit_with_attributes && all_end_if) || !all_end_if {
-        docs.push(extra_new_lines::print(first.0));
+        c.emit(extra_new_lines::print(first.0));
       }
     } else if !is_compilation_unit_with_attributes {
-      docs.push(Doc::HARD_LINE);
+      c.hard_line();
     }
   }
 
-  let printed = members_with_forced_lines::print(
+  members_with_forced_lines::print(
     node,
     Members::List(members),
     c,
     usings.is_empty() && externs.is_empty() && !is_compilation_unit_with_attributes,
   );
-  docs.extend(printed);
 }

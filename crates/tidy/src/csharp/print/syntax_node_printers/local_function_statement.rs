@@ -2,6 +2,6 @@
 
 use super::super::prelude::*;
 
-pub(crate) fn print<'a>(node: LocalFunctionStatementSyntax<'a>, c: &mut Context<'a>) -> Doc<'a> {
+pub(crate) fn print<'a>(node: LocalFunctionStatementSyntax<'a>, c: &mut Context<'a>) {
   base_method_declaration::print(node.0, c)
 }

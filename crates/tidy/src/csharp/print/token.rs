@@ -2,49 +2,47 @@
 
 use super::prelude::*;
 use super::syntax_node_extensions::{first_comment, index_of_next_end_of_line};
-use crate::csharp::doc::CommentType;
 use crate::csharp::syntax::token_flags;
 
-pub(crate) fn print_without_leading_trivia<'a>(token: Token<'a>, c: &mut Context<'a>) -> Doc<'a> {
+pub(crate) fn print_without_leading_trivia<'a>(token: Token<'a>, c: &mut Context<'a>) {
   if token.is_none() {
-    return Doc::Null;
+    return c.null();
   }
   if (token.flags() & !token_flags::LEADING_NON_WS) == 0 {
-    return Doc::Text(token.text());
+    return c.text(token.text());
   }
   print_syntax_token(token, None, c, None, true, false)
 }
 
-pub(crate) fn print_without_trailing_trivia<'a>(token: Token<'a>, c: &mut Context<'a>) -> Doc<'a> {
+pub(crate) fn print_without_trailing_trivia<'a>(token: Token<'a>, c: &mut Context<'a>) {
   if token.is_none() {
-    return Doc::Null;
+    return c.null();
   }
   if !c.state.next_trivia_needs_line && (token.flags() & !token_flags::TRAILING_COMMENT) == 0 {
-    return Doc::Text(token.text());
+    return c.text(token.text());
   }
   print_syntax_token(token, None, c, None, false, true)
 }
 
-pub(crate) fn print<'a>(token: Token<'a>, c: &mut Context<'a>) -> Doc<'a> {
+pub(crate) fn print<'a>(token: Token<'a>, c: &mut Context<'a>) {
   if token.is_none() {
-    return Doc::Null;
+    return c.null();
   }
   if !c.state.next_trivia_needs_line && token.flags() == 0 {
-    return Doc::Text(token.text());
+    return c.text(token.text());
   }
   print_syntax_token(token, None, c, None, false, false)
 }
 
-pub(crate) fn print_with_suffix<'a>(
-  token: Token<'a>,
-  suffix: Doc<'a>,
-  c: &mut Context<'a>,
-) -> Doc<'a> {
+pub(crate) fn print_with_suffix<'a>(token: Token<'a>, suffix: Doc<'a>, c: &mut Context<'a>) {
   if token.is_none() {
-    return Doc::Null;
+    return c.null();
   }
   if !c.state.next_trivia_needs_line && token.flags() == 0 {
-    return c.d.concat([Doc::Text(token.text()), suffix]);
+    return c.concat(|c| {
+      c.text(token.text());
+      c.emit(suffix);
+    });
   }
   print_syntax_token(token, None, c, Some(suffix), false, false)
 }
@@ -54,14 +52,28 @@ pub(crate) fn print_with_suffix_without_leading_trivia<'a>(
   token: Token<'a>,
   suffix: Doc<'a>,
   c: &mut Context<'a>,
-) -> Doc<'a> {
+) {
+  if token.is_none() {
+    return c.null();
+  }
+  if (token.flags() & !token_flags::LEADING_NON_WS) == 0 {
+    return c.concat(|c| {
+      c.text(token.text());
+      c.emit(suffix);
+    });
+  }
+  print_syntax_token(token, None, c, Some(suffix), true, false)
+}
+
+/// `Print`, to the side: a text, or a piece to place later.
+pub(crate) fn doc<'a>(token: Token<'a>, c: &mut Context<'a>) -> Doc<'a> {
   if token.is_none() {
     return Doc::Null;
   }
-  if (token.flags() & !token_flags::LEADING_NON_WS) == 0 {
-    return c.d.concat([Doc::Text(token.text()), suffix]);
+  if !c.state.next_trivia_needs_line && token.flags() == 0 {
+    return Doc::Text(token.text());
   }
-  print_syntax_token(token, None, c, Some(suffix), true, false)
+  c.piece(|c| print(token, c))
 }
 
 /// `Print` of `token.WithLeadingTrivia(leading)`.
@@ -69,10 +81,9 @@ pub(crate) fn print_with_leading_trivia<'a>(
   token: Token<'a>,
   leading: TriviaList<'a>,
   c: &mut Context<'a>,
-) -> Doc<'a> {
+) {
   print_syntax_token(token, Some(leading), c, None, false, false)
 }
-
 /// `Token.lineSeparators`: .NET's `Split(["\r\n", "\r", "\n"])`, which keeps a last empty line.
 pub(crate) fn split_lines(text: &str) -> impl Iterator<Item = &str> {
   let mut rest = Some(text);
@@ -163,10 +174,10 @@ fn print_syntax_token<'a>(
   suffix: Option<Doc<'a>>,
   skip_leading_trivia: bool,
   skip_trailing_trivia: bool,
-) -> Doc<'a> {
+) {
   let kind = token.kind();
   if kind == SyntaxKind::None {
-    return Doc::Null;
+    return c.null();
   }
   // Most tokens have only whitespace and line breaks around them, for which both kinds of trivia print nothing.
   if suffix.is_none()
@@ -177,95 +188,90 @@ fn print_syntax_token<'a>(
     && (skip_trailing_trivia || !has_trailing_comment(token.trailing_trivia()))
     && !has_multi_line_text(token, kind)
   {
-    return Doc::Text(token.text());
+    return c.text(token.text());
   }
   let leading_trivia = if skip_leading_trivia {
-    Doc::Null
+    LeadingTrivia::NULL
   } else {
     print_leading_trivia_with(token, leading.unwrap_or(token.leading_trivia()), c)
   };
-  let trailing_trivia =
-    if skip_trailing_trivia { Doc::Null } else { print_trailing_trivia(token, c) };
+  let trailing_trivia = !skip_trailing_trivia && token.has_trailing_comment();
   if suffix.is_none()
     && leading_trivia.is_null()
-    && trailing_trivia.is_null()
+    && !trailing_trivia
     && !has_multi_line_text(token, kind)
   {
-    return Doc::Text(token.text());
+    return c.text(token.text());
   }
 
-  let d = c.d;
-  let mut docs = d.vec(4);
-  if !leading_trivia.is_null() {
-    docs.push(leading_trivia);
-  }
-  if is_verbatim(token, kind) {
-    docs.push(verbatim_lines(token.text(), c));
-  } else if kind == SyntaxKind::MultiLineRawStringLiteralToken {
-    let text = token.text();
-    let first_line = split_lines(text).next().unwrap_or_default();
-    let last_line = split_lines(text).last().unwrap_or_default();
-    let last_line_is_indented = last_line.starts_with(['\t', ' ']);
-    let mut contents = d.vec(8);
-    contents.push(Doc::Text(first_line));
-    contents.push(if last_line_is_indented { Doc::HARD_LINE_NO_TRIM } else { Doc::LITERAL_LINE });
-    for line in raw_string_value_lines(text) {
-      contents.push(Doc::Text(line));
-      contents.push(if !last_line_is_indented {
-        Doc::LITERAL_LINE
-      } else if line.is_empty() {
-        Doc::HARD_LINE
-      } else {
-        Doc::HARD_LINE_NO_TRIM
+  c.concat(|c| {
+    if !leading_trivia.is_null() {
+      leading_trivia.emit(c);
+    }
+    if is_verbatim(token, kind) {
+      verbatim_lines(token.text(), c);
+    } else if kind == SyntaxKind::MultiLineRawStringLiteralToken {
+      let text = token.text();
+      let first_line = split_lines(text).next().unwrap_or_default();
+      let last_line = split_lines(text).last().unwrap_or_default();
+      let last_line_is_indented = last_line.starts_with(['\t', ' ']);
+      c.indent_if(should_indent_raw_string(token.parent()), |c| {
+        c.concat(|c| {
+          c.text(first_line);
+          c.emit(if last_line_is_indented { Doc::HARD_LINE_NO_TRIM } else { Doc::LITERAL_LINE });
+          for line in raw_string_value_lines(text) {
+            c.text(line);
+            c.emit(if !last_line_is_indented {
+              Doc::LITERAL_LINE
+            } else if line.is_empty() {
+              Doc::HARD_LINE
+            } else {
+              Doc::HARD_LINE_NO_TRIM
+            });
+          }
+          c.text(last_line.trim_start_matches(crate::csharp::doc::is_dotnet_whitespace));
+        })
       });
+    } else if matches!(
+      kind,
+      SyntaxKind::InterpolatedMultiLineRawStringStartToken
+        | SyntaxKind::InterpolatedRawStringEndToken
+    ) {
+      c.text(dotnet_trim(token.text()));
+    } else {
+      c.text(token.text());
     }
-    contents
-      .push(Doc::Text(last_line.trim_start_matches(crate::csharp::doc::is_dotnet_whitespace)));
-    let contents = d.concat_vec(contents);
-    docs.push(d.indent_if(should_indent_raw_string(token.parent()), contents));
-  } else if matches!(
-    kind,
-    SyntaxKind::InterpolatedMultiLineRawStringStartToken
-      | SyntaxKind::InterpolatedRawStringEndToken
-  ) {
-    docs.push(Doc::Text(dotnet_trim(token.text())));
-  } else {
-    docs.push(Doc::Text(token.text()));
-  }
 
-  if !trailing_trivia.is_null() {
-    if let Some((comment, comma)) = c.state.trailing_comma
-      && first_comment(token.trailing_trivia()) == Some(comment)
-    {
-      docs.push(comma);
-      c.state.trailing_comma = None;
+    if trailing_trivia {
+      if let Some((comment, comma)) = c.state.trailing_comma
+        && first_comment(token.trailing_trivia()) == Some(comment)
+      {
+        trailing_comma::emit(comma, c);
+        c.state.trailing_comma = None;
+      }
+      print_trailing_trivia(token, c);
     }
-    docs.push(trailing_trivia);
-  }
-  if let Some(suffix) = suffix {
-    docs.push(suffix);
-  }
-  d.concat_vec(docs)
+    if let Some(suffix) = suffix {
+      c.emit(suffix);
+    }
+  })
 }
 
 /// The lines of a verbatim string, without `\r`, joined by literal lines.
-fn verbatim_lines<'a>(text: &'a str, c: &Context<'a>) -> Doc<'a> {
-  let d = c.d;
-  let mut docs = d.vec(1);
-  for (index, line) in text.split('\n').enumerate() {
-    if index != 0 {
-      docs.push(Doc::LITERAL_LINE);
+fn verbatim_lines<'a>(text: &'a str, c: &mut Context<'a>) {
+  c.concat(|c| {
+    for (index, line) in text.split('\n').enumerate() {
+      if index != 0 {
+        c.emit(Doc::LITERAL_LINE);
+      }
+      match line.strip_suffix('\r') {
+        Some(rest) if !rest.contains('\r') => c.text(rest),
+        _ if line.contains('\r') => c.text(&line.replace('\r', "")),
+        _ => c.text(line),
+      }
     }
-    let line = match line.strip_suffix('\r') {
-      Some(rest) if !rest.contains('\r') => rest,
-      _ if line.contains('\r') => d.str(&line.replace('\r', "")),
-      _ => line,
-    };
-    docs.push(Doc::Text(line));
-  }
-  d.concat_vec(docs)
+  })
 }
-
 /// The lines of Roslyn's `ValueText` of a multi-line raw string literal: the lines between its quotes, without the
 /// whitespace of the last line before them.
 fn raw_string_value_lines(text: &str) -> impl Iterator<Item = &str> {
@@ -294,9 +300,55 @@ fn has_multi_line_text(token: Token<'_>, kind: SyntaxKind) -> bool {
     )
 }
 
-pub(crate) fn print_leading_trivia<'a>(token: Token<'a>, c: &mut Context<'a>) -> Doc<'a> {
+/// The leading trivia of a token, as `PrintLeadingTrivia` makes it: the docs of the trivia, which may be in an
+/// `AlwaysFits`, and for a closing brace, with the lines around them.
+#[derive(Clone, Copy)]
+pub(crate) struct LeadingTrivia<'a> {
+  /// The docs, none of which is `Doc.Null`.
+  pub docs: &'a [Doc<'a>],
+  pub always_fits: bool,
+  /// For a closing brace: the line before it, if there are docs or a line.
+  pub close_brace: Option<Doc<'a>>,
+}
+
+impl<'a> LeadingTrivia<'a> {
+  pub const NULL: LeadingTrivia<'a> =
+    LeadingTrivia { docs: &[], always_fits: false, close_brace: None };
+
+  pub fn is_null(&self) -> bool {
+    self.docs.is_empty() && self.close_brace.is_none()
+  }
+
+  /// Writes it, as one doc.
+  pub fn emit(&self, c: &mut Context<'a>) {
+    let printed = |c: &mut Context<'a>| {
+      if self.docs.is_empty() {
+        c.null();
+      } else if self.always_fits {
+        c.always_fits(|c| emit_list(self.docs, c));
+      } else {
+        emit_list(self.docs, c);
+      }
+    };
+    match self.close_brace {
+      Some(extra_new_lines) => c.concat(|c| {
+        c.emit(extra_new_lines);
+        c.indent_if(!self.docs.is_empty(), printed);
+        c.hard_line();
+      }),
+      None => printed(c),
+    }
+  }
+}
+
+/// `Doc.Concat` of a list of docs.
+pub(crate) fn emit_list<'a>(docs: &[Doc<'a>], c: &mut Context<'a>) {
+  c.concat(|c| c.emit_all(docs));
+}
+
+pub(crate) fn print_leading_trivia<'a>(token: Token<'a>, c: &mut Context<'a>) -> LeadingTrivia<'a> {
   if token.is_none() || (!c.state.next_trivia_needs_line && !token.has_leading_non_ws()) {
-    return Doc::Null;
+    return LeadingTrivia::NULL;
   }
   print_leading_trivia_with(token, token.leading_trivia(), c)
 }
@@ -305,67 +357,61 @@ fn print_leading_trivia_with<'a>(
   token: Token<'a>,
   leading_trivia: TriviaList<'a>,
   c: &mut Context<'a>,
-) -> Doc<'a> {
+) -> LeadingTrivia<'a> {
   let kind = token.kind();
   let is_closing_brace = kind == SyntaxKind::CloseBraceToken
     || (kind == SyntaxKind::CloseBracketToken
       && token.parent().is_some_and(|it| it.kind() == SyntaxKind::CollectionExpression));
-  let mut printed_trivia = private_print_leading_trivia(leading_trivia, c, false, is_closing_brace);
+  let docs = private_print_leading_trivia(leading_trivia, c, false, is_closing_brace);
   let has_directive = leading_trivia.any_directive();
-  if has_directive {
-    printed_trivia = c.d.always_fits(printed_trivia);
-  }
+  let printed =
+    LeadingTrivia { docs: docs.into_bump_slice(), always_fits: has_directive, close_brace: None };
   if kind != SyntaxKind::CloseBraceToken {
-    return printed_trivia;
+    return printed;
   }
   let mut extra_new_lines = Doc::Null;
   if has_directive || leading_trivia.any_comment() {
     extra_new_lines = extra_new_lines::print_trivia(token.leading_trivia());
   }
-  if !printed_trivia.is_null() || !extra_new_lines.is_null() {
-    let d = c.d;
-    d.concat([
-      extra_new_lines,
-      d.indent_if(!printed_trivia.is_null(), printed_trivia),
-      Doc::HARD_LINE,
-    ])
+  if !printed.is_null() || !extra_new_lines.is_null() {
+    LeadingTrivia { close_brace: Some(extra_new_lines), ..printed }
   } else {
-    printed_trivia
+    printed
   }
 }
 
-/// `PrintLeadingTrivia` of a list of trivia.
+/// `PrintLeadingTrivia` of a list of trivia: docs, none of which is `Doc.Null`.
 pub(crate) fn print_leading_trivia_list<'a>(
   leading_trivia: TriviaList<'a>,
   c: &mut Context<'a>,
-) -> Doc<'a> {
+) -> Docs<'a> {
   private_print_leading_trivia(leading_trivia, c, false, false)
 }
 
 pub(crate) fn print_leading_trivia_with_new_lines<'a>(
   leading_trivia: TriviaList<'a>,
   c: &mut Context<'a>,
-) -> Doc<'a> {
+) -> Docs<'a> {
   private_print_leading_trivia(leading_trivia, c, true, false)
 }
 
+/// The docs of trivia: an empty list is `Doc.Null`, and more than one a concat of them.
 fn private_print_leading_trivia<'a>(
   leading_trivia: TriviaList<'a>,
   c: &mut Context<'a>,
   include_initial_new_lines: bool,
   skip_last_hardline: bool,
-) -> Doc<'a> {
+) -> Docs<'a> {
   if leading_trivia.is_empty() {
-    return Doc::Null;
+    return c.vec(0);
   }
   if !include_initial_new_lines
     && !c.state.next_trivia_needs_line
     && is_only_whitespace(leading_trivia)
   {
-    return Doc::Null;
+    return c.vec(0);
   }
-  let d = c.d;
-  let mut docs = d.vec(8);
+  let mut docs = c.vec(8);
   // New lines wait for a comment or a directive: `ExtraNewLines` prints the first ones of a node.
   let mut print_new_lines = include_initial_new_lines;
   let mut x = 0;
@@ -413,10 +459,8 @@ fn private_print_leading_trivia<'a>(
           None => trivia_text,
         };
         docs.push(Doc::Directive(text));
-      } else if kind == SyntaxKind::RegionDirectiveTrivia {
-        docs.push(d.begin_region(trivia_text));
       } else {
-        docs.push(d.end_region(trivia_text));
+        docs.push(Doc::Region(trivia_text, kind == SyntaxKind::EndRegionDirectiveTrivia));
       }
       docs.push(Doc::HARD_LINE);
     } else if trivia.is_directive() {
@@ -464,10 +508,8 @@ fn private_print_leading_trivia<'a>(
     }
     c.state.next_trivia_needs_line = false;
   }
-
-  if docs.is_empty() { Doc::Null } else { d.concat_vec(docs) }
+  docs
 }
-
 fn leading_comment<'a>(
   trivia: Trivia<'a>,
   kind: CommentType,
@@ -493,7 +535,7 @@ fn with_whitespace<'a>(whitespace: Trivia<'a>, trivia: Trivia<'a>, c: &Context<'
   }
   let mut joined = bumpalo::collections::String::with_capacity_in(
     whitespace.full_text().len() + text.len(),
-    c.d.bump,
+    c.bump,
   );
   joined.push_str(whitespace.full_text());
   joined.push_str(text);
@@ -524,28 +566,26 @@ fn is_region(kind: SyntaxKind) -> bool {
   matches!(kind, SyntaxKind::RegionDirectiveTrivia | SyntaxKind::EndRegionDirectiveTrivia)
 }
 
-pub(crate) fn print_trailing_trivia<'a>(token: Token<'a>, c: &Context<'a>) -> Doc<'a> {
+/// The trailing comments of a token, as one doc.
+pub(crate) fn print_trailing_trivia<'a>(token: Token<'a>, c: &mut Context<'a>) {
   if !token.has_trailing_comment() {
-    return Doc::Null;
+    return c.null();
   }
-  let trailing_trivia = token.trailing_trivia();
-  let d = c.d;
-  let mut docs = d.vec(2);
-  for trivia in trailing_trivia.iter() {
-    match trivia.kind() {
-      SyntaxKind::SingleLineCommentTrivia => {
-        docs.push(Doc::TrailingComment(trivia.text(), CommentType::SingleLine));
+  c.concat(|c| {
+    for trivia in token.trailing_trivia().iter() {
+      match trivia.kind() {
+        SyntaxKind::SingleLineCommentTrivia => {
+          c.emit(Doc::TrailingComment(trivia.text(), CommentType::SingleLine));
+        }
+        SyntaxKind::MultiLineCommentTrivia => {
+          c.text(" ");
+          c.emit(Doc::TrailingComment(trivia.text(), CommentType::MultiLine));
+        }
+        _ => {}
       }
-      SyntaxKind::MultiLineCommentTrivia => {
-        docs.push(Doc::Text(" "));
-        docs.push(Doc::TrailingComment(trivia.text(), CommentType::MultiLine));
-      }
-      _ => {}
     }
-  }
-  d.concat_vec(docs)
+  })
 }
-
 fn has_trailing_comment(trailing_trivia: TriviaList<'_>) -> bool {
   trailing_trivia.iter().any(|it| {
     matches!(it.kind(), SyntaxKind::SingleLineCommentTrivia | SyntaxKind::MultiLineCommentTrivia)

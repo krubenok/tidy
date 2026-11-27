@@ -2,13 +2,17 @@
 
 use super::super::prelude::*;
 
-pub(crate) fn print<'a>(node: AwaitExpressionSyntax<'a>, c: &mut Context<'a>) -> Doc<'a> {
-  let d = c.d;
+pub(crate) fn print<'a>(node: AwaitExpressionSyntax<'a>, c: &mut Context<'a>) {
   let precedes_query_expression = node.expression().kind() == SyntaxKind::QueryExpression;
-  let keyword = token::print_with_suffix(node.await_keyword(), Doc::Text(" "), c);
-  let expression = node::print(node.expression(), c);
-  d.concat([
-    keyword,
-    if precedes_query_expression { d.indent_of([Doc::LINE, expression]) } else { expression },
-  ])
+  c.concat(|c| {
+    token::print_with_suffix(node.await_keyword(), Doc::Text(" "), c);
+    if precedes_query_expression {
+      c.indent(|c| {
+        c.line();
+        node::print(node.expression(), c);
+      });
+    } else {
+      node::print(node.expression(), c);
+    }
+  })
 }

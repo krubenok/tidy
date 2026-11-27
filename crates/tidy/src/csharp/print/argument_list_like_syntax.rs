@@ -8,19 +8,29 @@ pub(crate) fn print<'a>(
   arguments: SeparatedList<'a, ArgumentSyntax<'a>>,
   close_paren_token: Token<'a>,
   c: &mut Context<'a>,
-) -> Doc<'a> {
-  let d = c.d;
+) {
+  // CSharpier prints the parentheses after the arguments; they print the same before them.
+  c.check_order();
+  c.concat(|c| {
+    token::print(open_paren_token, c);
+    print_arguments(open_paren_token, arguments, c);
+    c.check_order();
+    token::print(close_paren_token, c);
+  })
+}
+
+fn print_arguments<'a>(
+  open_paren_token: Token<'a>,
+  arguments: SeparatedList<'a, ArgumentSyntax<'a>>,
+  c: &mut Context<'a>,
+) {
   let single = (arguments.len() == 1).then(|| arguments.get(0));
-  let args = if let Some(argument) = single
+  if let Some(argument) = single
     && argument.expression().kind() == SyntaxKind::SimpleLambdaExpression
     && !argument.expression().leading_trivia().any_comment()
   {
     let simple_lambda = SimpleLambdaExpressionSyntax(argument.expression());
     let group_id = c.group_for("LambdaArguments");
-    let modifiers = argument::print_modifiers(argument, c);
-    let head = simple_lambda_expression::print_head(simple_lambda, c);
-    let head = d.group_with_id(Some(group_id), d.indent_of([Doc::SOFT_LINE, modifiers, head]));
-    let body = simple_lambda_expression::print_body(simple_lambda, c);
     let braced = lambda_body(simple_lambda.0).is_some_and(|it| {
       matches!(
         it.kind(),
@@ -29,11 +39,22 @@ pub(crate) fn print<'a>(
           | SyntaxKind::AnonymousObjectCreationExpression
       )
     });
-    d.concat([
-      head,
-      d.if_break(d.indent(d.group(body)), body, Some(group_id)),
-      if braced { d.if_break(Doc::SOFT_LINE, Doc::Null, Some(group_id)) } else { Doc::SOFT_LINE },
-    ])
+    c.concat(|c| {
+      c.group_with_id(group_id, |c| {
+        c.indent(|c| {
+          c.soft_line();
+          argument::print_modifiers(argument, c);
+          simple_lambda_expression::print_head(simple_lambda, c);
+        })
+      });
+      let body = c.piece(|c| simple_lambda_expression::print_body(simple_lambda, c));
+      c.if_break(group_id, |c| c.indent(|c| c.group(|c| c.emit(body))), |c| c.emit(body));
+      if braced {
+        c.if_break(group_id, Context::soft_line, Context::null);
+      } else {
+        c.soft_line();
+      }
+    })
   } else if let Some(argument) = single
     && argument.expression().kind() == SyntaxKind::ParenthesizedLambdaExpression
     && ParenthesizedLambdaExpressionSyntax(argument.expression())
@@ -43,19 +64,21 @@ pub(crate) fn print<'a>(
   {
     let lambda = ParenthesizedLambdaExpressionSyntax(argument.expression());
     let group_id = c.group_for("LambdaArguments");
-    let modifiers = argument::print_modifiers(argument, c);
-    let head = parenthesized_lambda_expression::print_head(lambda, c);
-    let head = d.group_with_id(Some(group_id), d.indent_of([Doc::SOFT_LINE, modifiers, head]));
-    let body = parenthesized_lambda_expression::print_body(lambda, c);
-    d.concat([
-      head,
-      d.indent_if_break(body, group_id),
+    c.concat(|c| {
+      c.group_with_id(group_id, |c| {
+        c.indent(|c| {
+          c.soft_line();
+          argument::print_modifiers(argument, c);
+          parenthesized_lambda_expression::print_head(lambda, c);
+        })
+      });
+      c.indent_if_break(group_id, |c| parenthesized_lambda_expression::print_body(lambda, c));
       if lambda.block().is_some() {
-        d.if_break(Doc::SOFT_LINE, Doc::Null, Some(group_id))
+        c.if_break(group_id, Context::soft_line, Context::null);
       } else {
-        Doc::SOFT_LINE
-      },
-    ])
+        c.soft_line();
+      }
+    })
   } else if let Some(argument) = single
     && argument.expression().kind() == SyntaxKind::CollectionExpression
     && argument.name_colon().is_none()
@@ -82,12 +105,14 @@ pub(crate) fn print<'a>(
       c,
     )
   } else if !arguments.is_empty() {
-    let printed = separated_syntax_list::print(arguments, argument::print, Doc::LINE, c);
-    d.concat([d.indent_of([Doc::SOFT_LINE, printed]), Doc::SOFT_LINE])
+    c.concat(|c| {
+      c.indent(|c| {
+        c.soft_line();
+        separated_syntax_list::print(arguments, argument::print, Doc::LINE, c);
+      });
+      c.soft_line();
+    })
   } else {
-    Doc::Null
-  };
-  let open = token::print(open_paren_token, c);
-  let close = token::print(close_paren_token, c);
-  d.concat([open, args, close])
+    c.null()
+  }
 }

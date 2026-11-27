@@ -2,8 +2,7 @@
 
 use super::super::prelude::*;
 
-pub(crate) fn print<'a>(node: Node<'a>, c: &mut Context<'a>) -> Doc<'a> {
-  let d = c.d;
+pub(crate) fn print<'a>(node: Node<'a>, c: &mut Context<'a>) {
   let kind = node.kind();
   let mut attribute_lists = None;
   let mut modifiers = None;
@@ -51,156 +50,135 @@ pub(crate) fn print<'a>(node: Node<'a>, c: &mut Context<'a>) -> Doc<'a> {
     semicolon_token = Some(function.semicolon_token());
   }
 
-  let mut docs = d.vec(8);
-  let mut declaration_group = d.vec(12);
+  c.group(|c| {
+    if kind == SyntaxKind::LocalFunctionStatement {
+      c.emit(extra_new_lines::print(node));
+    }
 
-  if kind == SyntaxKind::LocalFunctionStatement {
-    docs.push(extra_new_lines::print(node));
-  }
-
-  if let Some(attribute_lists) = attribute_lists
-    && !attribute_lists.is_empty()
-  {
-    docs.push(attribute_lists::print(node, attribute_lists, c));
-    let ignored_from = match modifiers {
-      Some(modifiers) if !modifiers.is_empty() => {
-        csharpier_ignore::has_ignore_comment_token(modifiers.get(0))
-          .then(|| modifiers.get(0).leading_trivia())
+    if let Some(attribute_lists) = attribute_lists
+      && !attribute_lists.is_empty()
+    {
+      attribute_lists::print(node, attribute_lists, c);
+      let ignored_from = match modifiers {
+        Some(modifiers) if !modifiers.is_empty() => {
+          csharpier_ignore::has_ignore_comment_token(modifiers.get(0))
+            .then(|| modifiers.get(0).leading_trivia())
+        }
+        _ => return_type
+          .filter(|it| csharpier_ignore::has_ignore_comment(*it))
+          .map(Node::leading_trivia),
+      };
+      if let Some(trivia) = ignored_from {
+        let text = print_method_unformatted_without_attributes(node, attribute_lists, trivia, c);
+        return c.text(&text);
       }
-      _ => {
-        return_type.filter(|it| csharpier_ignore::has_ignore_comment(*it)).map(Node::leading_trivia)
+    }
+
+    c.group(|c| {
+      if let Some(modifiers) = modifiers
+        && !modifiers.is_empty()
+      {
+        modifiers::print_sorted(modifiers, c);
       }
-    };
-    if let Some(trivia) = ignored_from {
-      docs.push(print_method_unformatted_without_attributes(node, attribute_lists, trivia, c));
-      return d.group_vec(docs);
-    }
-  }
 
-  if let Some(modifiers) = modifiers
-    && !modifiers.is_empty()
-  {
-    declaration_group.push(modifiers::print_sorted(modifiers, c));
-  }
+      if let Some(return_type) = return_type {
+        node::print(return_type, c);
+        c.text(" ");
+      }
 
-  if let Some(return_type) = return_type {
-    declaration_group.push(node::print(return_type, c));
-    declaration_group.push(Doc::Text(" "));
-  }
+      if let Some(explicit_interface_specifier) = explicit_interface_specifier {
+        explicit_interface_specifier::print(explicit_interface_specifier, c);
+      }
 
-  if let Some(explicit_interface_specifier) = explicit_interface_specifier {
-    declaration_group.push(explicit_interface_specifier::print(explicit_interface_specifier, c));
-  }
+      match kind {
+        SyntaxKind::MethodDeclaration => {
+          token::print(MethodDeclarationSyntax(node).identifier(), c);
+        }
+        SyntaxKind::DestructorDeclaration => {
+          let destructor = DestructorDeclarationSyntax(node);
+          c.concat(|c| {
+            token::print(destructor.tilde_token(), c);
+            token::print(destructor.identifier(), c);
+          });
+        }
+        SyntaxKind::ConstructorDeclaration => {
+          token::print(ConstructorDeclarationSyntax(node).identifier(), c);
+        }
+        SyntaxKind::LocalFunctionStatement => {
+          token::print(LocalFunctionStatementSyntax(node).identifier(), c);
+        }
+        _ => {}
+      }
 
-  match kind {
-    SyntaxKind::MethodDeclaration => {
-      declaration_group.push(token::print(MethodDeclarationSyntax(node).identifier(), c));
-    }
-    SyntaxKind::DestructorDeclaration => {
-      let destructor = DestructorDeclarationSyntax(node);
-      let tilde = token::print(destructor.tilde_token(), c);
-      let identifier = token::print(destructor.identifier(), c);
-      declaration_group.push(d.concat([tilde, identifier]));
-    }
-    SyntaxKind::ConstructorDeclaration => {
-      declaration_group.push(token::print(ConstructorDeclarationSyntax(node).identifier(), c));
-    }
-    SyntaxKind::LocalFunctionStatement => {
-      declaration_group.push(token::print(LocalFunctionStatementSyntax(node).identifier(), c));
-    }
-    _ => {}
-  }
+      if kind == SyntaxKind::ConversionOperatorDeclaration {
+        let conversion = ConversionOperatorDeclarationSyntax(node);
+        token::print_with_suffix(conversion.implicit_or_explicit_keyword(), Doc::Text(" "), c);
+        token::print_with_suffix(conversion.operator_keyword(), Doc::Text(" "), c);
+        token::print_with_suffix(conversion.checked_keyword(), Doc::Text(" "), c);
+        node::print(conversion.type_(), c);
+      } else if kind == SyntaxKind::OperatorDeclaration {
+        let operator = OperatorDeclarationSyntax(node);
+        node::print(operator.return_type(), c);
+        c.text(" ");
+        match operator.explicit_interface_specifier() {
+          Some(specifier) => node::print(specifier.0, c),
+          None => c.null(),
+        }
+        token::print_with_suffix(operator.operator_keyword(), Doc::Text(" "), c);
+        token::print_with_suffix(operator.checked_keyword(), Doc::Text(" "), c);
+        token::print(operator.operator_token(), c);
+      }
 
-  if kind == SyntaxKind::ConversionOperatorDeclaration {
-    let conversion = ConversionOperatorDeclarationSyntax(node);
-    declaration_group.push(token::print_with_suffix(
-      conversion.implicit_or_explicit_keyword(),
-      Doc::Text(" "),
-      c,
-    ));
-    declaration_group.push(token::print_with_suffix(
-      conversion.operator_keyword(),
-      Doc::Text(" "),
-      c,
-    ));
-    declaration_group.push(token::print_with_suffix(
-      conversion.checked_keyword(),
-      Doc::Text(" "),
-      c,
-    ));
-    declaration_group.push(node::print(conversion.type_(), c));
-  } else if kind == SyntaxKind::OperatorDeclaration {
-    let operator = OperatorDeclarationSyntax(node);
-    declaration_group.push(node::print(operator.return_type(), c));
-    declaration_group.push(Doc::Text(" "));
-    declaration_group.push(match operator.explicit_interface_specifier() {
-      Some(specifier) => node::print(specifier.0, c),
-      None => Doc::Null,
+      if let Some(type_parameter_list) = type_parameter_list
+        && !type_parameter_list.parameters().is_empty()
+      {
+        type_parameter_list::print(type_parameter_list, c);
+      }
+
+      if let Some(parameter_list) = parameter_list {
+        if !parameter_list.parameters().is_empty() {
+          parameter_list::print(parameter_list, c);
+        } else {
+          token::print(parameter_list.open_paren_token(), c);
+          token::print(parameter_list.close_paren_token(), c);
+        }
+        c.if_break(GroupId::NONE, Context::null, Context::soft_line);
+      }
+
+      if let Some(initializer) = constructor_initializer {
+        c.group(|c| {
+          c.indent(Context::hard_line);
+          c.indent(|c| token::print_with_suffix(initializer.colon_token(), Doc::Text(" "), c));
+          // CSharpier prints the arguments before the keyword.
+          let argument_list = c.piece(|c| argument_list::print(initializer.argument_list(), c));
+          token::print(initializer.this_or_base_keyword(), c);
+          c.indent(|c| c.group(|c| c.emit(argument_list)));
+        });
+      }
     });
-    declaration_group.push(token::print_with_suffix(
-      operator.operator_keyword(),
-      Doc::Text(" "),
-      c,
-    ));
-    declaration_group.push(token::print_with_suffix(operator.checked_keyword(), Doc::Text(" "), c));
-    declaration_group.push(token::print(operator.operator_token(), c));
-  }
 
-  if let Some(type_parameter_list) = type_parameter_list
-    && !type_parameter_list.parameters().is_empty()
-  {
-    declaration_group.push(type_parameter_list::print(type_parameter_list, c));
-  }
-
-  if let Some(parameter_list) = parameter_list {
-    if !parameter_list.parameters().is_empty() {
-      declaration_group.push(parameter_list::print(parameter_list, c));
-    } else {
-      declaration_group.push(token::print(parameter_list.open_paren_token(), c));
-      declaration_group.push(token::print(parameter_list.close_paren_token(), c));
+    if let Some(constraint_clauses) = constraint_clauses {
+      constraint_clauses::print(constraint_clauses, c);
     }
-    declaration_group.push(d.if_break(Doc::Null, Doc::SOFT_LINE, None));
-  }
 
-  if let Some(initializer) = constructor_initializer {
-    let colon_token = token::print_with_suffix(initializer.colon_token(), Doc::Text(" "), c);
-    let argument_list = argument_list::print(initializer.argument_list(), c);
-    let argument_list = d.group(argument_list);
-    let keyword = token::print(initializer.this_or_base_keyword(), c);
-    declaration_group.push(d.group_of([
-      d.indent(Doc::HARD_LINE),
-      d.indent(colon_token),
-      keyword,
-      d.indent(argument_list),
-    ]));
-  }
+    if let Some(body) = body {
+      block::print(body, c);
+    } else if let Some(expression_body) = expression_body {
+      arrow_expression_clause::print(expression_body, c);
+    }
 
-  docs.push(d.group_vec(declaration_group));
-
-  if let Some(constraint_clauses) = constraint_clauses {
-    docs.push(constraint_clauses::print(constraint_clauses, c));
-  }
-
-  if let Some(body) = body {
-    docs.push(block::print(body, c));
-  } else if let Some(expression_body) = expression_body {
-    docs.push(arrow_expression_clause::print(expression_body, c));
-  }
-
-  if let Some(semicolon_token) = semicolon_token {
-    docs.push(token::print(semicolon_token, c));
-  }
-
-  d.group_vec(docs)
+    if let Some(semicolon_token) = semicolon_token {
+      token::print(semicolon_token, c);
+    }
+  })
 }
-
 /// `PrintMethodUnformattedWithoutAttributes`: the method as it is, from the trivia with the ignore comment.
 fn print_method_unformatted_without_attributes<'a>(
   node: Node<'a>,
   attribute_lists: SyntaxList<'a, AttributeListSyntax<'a>>,
   trivia: TriviaList<'a>,
   c: &Context<'a>,
-) -> Doc<'a> {
+) -> String {
   let attribute_start = attribute_lists
     .get(0)
     .leading_trivia()
@@ -212,5 +190,5 @@ fn print_method_unformatted_without_attributes<'a>(
   let method_without_attributes = dotnet_trim(&text[removed..]);
   let mut output = String::new();
   csharpier_ignore::replace_line_endings(method_without_attributes, c.line_ending, &mut output);
-  Doc::Text(c.d.str(&output))
+  output
 }

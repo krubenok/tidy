@@ -2,6 +2,6 @@
 
 use super::super::prelude::*;
 
-pub(crate) fn print<'a>(node: SimpleBaseTypeSyntax<'a>, c: &mut Context<'a>) -> Doc<'a> {
+pub(crate) fn print<'a>(node: SimpleBaseTypeSyntax<'a>, c: &mut Context<'a>) {
   node::print(node.type_(), c)
 }

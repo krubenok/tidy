@@ -2,8 +2,7 @@
 
 use super::super::prelude::*;
 
-pub(crate) fn print<'a>(node: BaseExpressionColonSyntax<'a>, c: &mut Context<'a>) -> Doc<'a> {
-  let d = c.d;
+pub(crate) fn print<'a>(node: BaseExpressionColonSyntax<'a>, c: &mut Context<'a>) {
   let after_colon = if node.parent().is_some_and(|parent| {
     parent.kind() == SyntaxKind::Subpattern && {
       let pattern = SubpatternSyntax(parent).pattern();
@@ -15,8 +14,8 @@ pub(crate) fn print<'a>(node: BaseExpressionColonSyntax<'a>, c: &mut Context<'a>
   } else {
     Doc::Text(" ")
   };
-  d.concat([
-    node::print_opt(node.0.node_at(0), c),
-    token::print_with_suffix(node.colon_token(), after_colon, c),
-  ])
+  c.concat(|c| {
+    node::print_opt(node.0.node_at(0), c);
+    token::print_with_suffix(node.colon_token(), after_colon, c);
+  })
 }

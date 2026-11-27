@@ -27,37 +27,39 @@ fn get_index(token: Token<'_>) -> u32 {
   }
 }
 
-pub(crate) fn print<'a>(modifiers: TokenList<'a>, c: &mut Context<'a>) -> Doc<'a> {
+pub(crate) fn print<'a>(modifiers: TokenList<'a>, c: &mut Context<'a>) {
   if modifiers.is_empty() {
-    return Doc::Null;
+    return c.null();
   }
-  let d = c.d;
-  let mut docs = d.vec(modifiers.len() * 2);
-  for (index, modifier) in modifiers.iter().enumerate() {
-    if index != 0 {
-      docs.push(Doc::Text(" "));
-    }
-    docs.push(token::print(modifier, c));
-  }
-  let joined = d.concat_vec(docs);
-  d.group(d.concat([joined, Doc::Text(" ")]))
+  c.group(|c| {
+    c.concat(|c| {
+      for (index, modifier) in modifiers.iter().enumerate() {
+        if index != 0 {
+          c.text(" ");
+        }
+        token::print(modifier, c);
+      }
+    });
+    c.text(" ");
+  })
 }
 
-pub(crate) fn print_sorted<'a>(modifiers: TokenList<'a>, c: &mut Context<'a>) -> Doc<'a> {
+pub(crate) fn print_sorted<'a>(modifiers: TokenList<'a>, c: &mut Context<'a>) {
   if modifiers.is_empty() {
-    return Doc::Null;
+    return c.null();
   }
   let Some(sorted) = try_get_sorted_modifiers(modifiers) else { return print(modifiers, c) };
-  let d = c.d;
-  let mut docs = d.vec(sorted.len() * 2);
-  for (index, (modifier, leading_trivia)) in sorted.into_iter().enumerate() {
-    if index != 0 {
-      docs.push(Doc::Text(" "));
-    }
-    docs.push(token::print_with_leading_trivia(modifier, leading_trivia, c));
-  }
-  let joined = d.concat_vec(docs);
-  d.group(d.concat([joined, Doc::Text(" ")]))
+  c.group(|c| {
+    c.concat(|c| {
+      for (index, (modifier, leading_trivia)) in sorted.into_iter().enumerate() {
+        if index != 0 {
+          c.text(" ");
+        }
+        token::print_with_leading_trivia(modifier, leading_trivia, c);
+      }
+    });
+    c.text(" ");
+  })
 }
 
 /// The modifiers in order, each with its leading trivia, or `None` to print them as they are. The trivia of the

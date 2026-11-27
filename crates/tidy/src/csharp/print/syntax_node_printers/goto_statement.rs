@@ -2,21 +2,24 @@
 
 use super::super::prelude::*;
 
-pub(crate) fn print<'a>(node: GotoStatementSyntax<'a>, c: &mut Context<'a>) -> Doc<'a> {
-  let d = c.d;
-  let expression = match node.expression() {
-    Some(expression) => {
-      let expression = node::print(expression, c);
-      d.concat([Doc::Text(" "), expression])
+pub(crate) fn print<'a>(node: GotoStatementSyntax<'a>, c: &mut Context<'a>) {
+  let expression = node.expression().map(|expression| node::piece(expression, c));
+  c.concat(|c| {
+    c.emit(extra_new_lines::print(node.0));
+    token::print(node.goto_keyword(), c);
+    if node.case_or_default_keyword().is_none() {
+      c.null()
+    } else {
+      c.text(" ")
     }
-    None => Doc::Null,
-  };
-  d.concat([
-    extra_new_lines::print(node.0),
-    token::print(node.goto_keyword(), c),
-    if node.case_or_default_keyword().is_none() { Doc::Null } else { Doc::Text(" ") },
-    token::print(node.case_or_default_keyword(), c),
-    expression,
-    token::print(node.semicolon_token(), c),
-  ])
+    token::print(node.case_or_default_keyword(), c);
+    match expression {
+      Some(expression) => c.concat(|c| {
+        c.text(" ");
+        c.emit(expression);
+      }),
+      None => c.null(),
+    }
+    token::print(node.semicolon_token(), c);
+  })
 }

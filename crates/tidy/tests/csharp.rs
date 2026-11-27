@@ -40,7 +40,8 @@ fn prints_what_csharpier_prints() {
     // CSharpier's tests read the expected output without its byte order mark.
     let expected = std::fs::read_to_string(&expected).unwrap_or_else(|_| text.clone());
     let expected = expected.strip_prefix('\u{feff}').unwrap_or(&expected).to_owned();
-    let expected = if text.starts_with('\u{feff}') { format!("\u{feff}{expected}") } else { expected };
+    let expected =
+      if text.starts_with('\u{feff}') { format!("\u{feff}{expected}") } else { expected };
     let options = Options { tabs: stem.ends_with("_Tabs"), ..Options::default() };
     count += 1;
     match format(&text, &options) {

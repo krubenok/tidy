@@ -7,12 +7,19 @@ pub(crate) fn print<'a>(
   arguments: SeparatedList<'a, ArgumentSyntax<'a>>,
   last_lambda: LambdaExpressionSyntax<'a>,
   c: &mut Context<'a>,
-) -> Doc<'a> {
-  let d = c.d;
-  let printed = separated_syntax_list::print(arguments, argument::print, Doc::LINE, c);
-  let chop = d.concat([d.indent_of([Doc::SOFT_LINE, printed]), Doc::SOFT_LINE]);
+) {
+  let chop = c.piece(|c| {
+    c.concat(|c| {
+      c.indent(|c| {
+        c.soft_line();
+        separated_syntax_list::print(arguments, argument::print, Doc::LINE, c);
+      });
+      c.soft_line();
+    })
+  });
 
   let body_node = lambda_body(last_lambda.0);
+  // The head is in a `ForceFlat`, which may turn its lines into spaces.
   let (body_is_braced, lambda_head, lambda_body) = match last_lambda.kind() {
     SyntaxKind::SimpleLambdaExpression => {
       let simple_lambda = SimpleLambdaExpressionSyntax(last_lambda.0);
@@ -24,53 +31,77 @@ pub(crate) fn print<'a>(
             | SyntaxKind::AnonymousObjectCreationExpression
         )
       });
-      let head = simple_lambda_expression::print_head(simple_lambda, c);
-      let body = simple_lambda_expression::print_body(simple_lambda, c);
+      let head = c.flat_piece(|c| simple_lambda_expression::print_head(simple_lambda, c));
+      let body = c.piece(|c| simple_lambda_expression::print_body(simple_lambda, c));
       (braced, head, body)
     }
     SyntaxKind::ParenthesizedLambdaExpression => {
       let lambda = ParenthesizedLambdaExpressionSyntax(last_lambda.0);
       let braced = lambda.block().is_some();
-      let head = parenthesized_lambda_expression::print_head(lambda, c);
-      let body = if braced {
-        parenthesized_lambda_expression::print_body(lambda, c)
-      } else {
-        let body = node::print_opt(body_node, c);
-        d.indent_of([Doc::LINE, body])
-      };
+      let head = c.flat_piece(|c| parenthesized_lambda_expression::print_head(lambda, c));
+      let body = c.piece(|c| {
+        if braced {
+          parenthesized_lambda_expression::print_body(lambda, c)
+        } else {
+          c.indent(|c| {
+            c.line();
+            node::print_opt(body_node, c);
+          })
+        }
+      });
       (braced, head, body)
     }
-    _ => return chop,
+    _ => return c.emit(chop),
   };
 
   let count = arguments.len();
-  let mut flat_parts = d.vec((count - 1) * 3 + 2);
-  for x in 0..count - 1 {
-    flat_parts.push(argument::print(arguments.get(x), c));
-    flat_parts.push(token::print(arguments.separator(x), c));
-    flat_parts.push(Doc::Text(" "));
-  }
-  flat_parts.push(argument::print_modifiers(arguments.get(count - 1), c));
-  flat_parts.push(lambda_head);
+  let flat_parts = c.flat_piece(|c| {
+    for x in 0..count - 1 {
+      argument::print(arguments.get(x), c);
+      token::print(arguments.separator(x), c);
+      c.text(" ");
+    }
+    argument::print_modifiers(arguments.get(count - 1), c);
+    c.emit(lambda_head);
+  });
 
-  if flat_parts.iter().any(|it| contains_break(*it)) {
-    return chop;
-  }
-
-  if !body_is_braced && !token::is_multi_line_raw_string(body_node) && contains_break(lambda_body) {
-    let body = node::print_opt(body_node, c);
-    let forced_wrap = d.concat([
-      d.force_flat(flat_parts),
-      d.indent_of([Doc::HARD_LINE, d.group(body)]),
-      Doc::HARD_LINE,
-    ]);
-    return d.concat([d.conditional_group([forced_wrap, forced_wrap, chop]), Doc::BreakParent]);
+  if c.contains_break(flat_parts) {
+    return c.emit(chop);
   }
 
-  let wrap = d.concat([
-    d.force_flat(flat_parts),
-    lambda_body,
-    if body_is_braced { Doc::Null } else { Doc::SOFT_LINE },
-  ]);
-  d.conditional_group([wrap, wrap, chop])
+  if !body_is_braced && !token::is_multi_line_raw_string(body_node) && c.contains_break(lambda_body)
+  {
+    let body = c.piece(|c| node::print_opt(body_node, c));
+    let forced_wrap = c.piece(|c| {
+      c.concat(|c| {
+        c.force_flat(|c| c.emit(flat_parts));
+        c.indent(|c| {
+          c.hard_line();
+          c.group(|c| c.emit(body));
+        });
+        c.hard_line();
+      })
+    });
+    return c.concat(|c| {
+      c.conditional_group(|c| {
+        c.option(|c| c.emit(forced_wrap));
+        c.option(|c| c.emit(forced_wrap));
+        c.option(|c| c.emit(chop));
+      });
+      c.break_parent();
+    });
+  }
+
+  let wrap = c.piece(|c| {
+    c.concat(|c| {
+      c.force_flat(|c| c.emit(flat_parts));
+      c.emit(lambda_body);
+      c.emit(if body_is_braced { Doc::Null } else { Doc::SOFT_LINE });
+    })
+  });
+  c.conditional_group(|c| {
+    c.option(|c| c.emit(wrap));
+    c.option(|c| c.emit(wrap));
+    c.option(|c| c.emit(chop));
+  })
 }

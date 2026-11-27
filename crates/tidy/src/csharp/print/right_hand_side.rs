@@ -13,80 +13,86 @@ enum Layout {
   Fluid,
 }
 
+/// Writes `left`, `operator` and the right side; `left` and `operator` write one doc each.
 pub(crate) fn print<'a>(
   left_node: Node<'a>,
-  left_doc: Doc<'a>,
-  operator_doc: Doc<'a>,
+  left: impl FnOnce(&mut Context<'a>),
+  operator: impl FnOnce(&mut Context<'a>),
   right_node: Node<'a>,
   c: &mut Context<'a>,
-) -> Doc<'a> {
-  let d = c.d;
+) {
   let layout = determine_layout(left_node, right_node);
-  let group_id = if layout == Layout::Fluid { c.next_group_id("Fluid") } else { GroupId::NONE };
   match layout {
-    Layout::BasicConcatWithoutLine => {
-      let right = node::print(right_node, c);
-      d.concat([left_doc, operator_doc, right])
-    }
-    Layout::BasicConcatWithSpace => {
-      let right = node::print(right_node, c);
-      d.concat([left_doc, operator_doc, Doc::Text(" "), right])
-    }
-    Layout::BreakAfterOperator => {
-      let right = node::print(right_node, c);
-      d.group_of([d.group(left_doc), operator_doc, d.group(d.indent_of([Doc::LINE, right]))])
-    }
+    Layout::BasicConcatWithoutLine => c.concat(|c| {
+      left(c);
+      operator(c);
+      node::print(right_node, c);
+    }),
+    Layout::BasicConcatWithSpace => c.concat(|c| {
+      left(c);
+      operator(c);
+      c.text(" ");
+      node::print(right_node, c);
+    }),
+    Layout::BreakAfterOperator => c.group(|c| {
+      c.group(left);
+      operator(c);
+      c.group(|c| {
+        c.indent(|c| {
+          c.line();
+          node::print(right_node, c);
+        })
+      });
+    }),
     Layout::BreakBeforeCoalesce => {
-      print_break_before_coalesce(left_doc, operator_doc, BinaryExpressionSyntax(right_node), c)
+      print_break_before_coalesce(left, operator, BinaryExpressionSyntax(right_node), c)
     }
-    Layout::Chain => {
-      let right = node::print(right_node, c);
-      d.concat([d.group(left_doc), operator_doc, Doc::LINE, right])
-    }
-    Layout::ChainTail => {
-      let right = node::print(right_node, c);
-      d.concat([d.group(left_doc), operator_doc, d.indent_of([Doc::LINE, right])])
-    }
-    Layout::Fluid => {
-      let right = node::print(right_node, c);
-      d.group_of([
-        d.group(left_doc),
-        operator_doc,
-        d.group_with_id(Some(group_id), d.indent(Doc::LINE)),
-        d.indent_if_break(right, group_id),
-      ])
-    }
+    Layout::Chain => c.concat(|c| {
+      c.group(left);
+      operator(c);
+      c.line();
+      node::print(right_node, c);
+    }),
+    Layout::ChainTail => c.concat(|c| {
+      c.group(left);
+      operator(c);
+      c.indent(|c| {
+        c.line();
+        node::print(right_node, c);
+      });
+    }),
+    Layout::Fluid => c.group(|c| {
+      c.group(left);
+      operator(c);
+      let group_id = c.next_group_id("Fluid");
+      c.group_with_id(group_id, |c| c.indent(Context::line));
+      c.indent_if_break(group_id, |c| node::print(right_node, c));
+    }),
   }
 }
 
 fn print_break_before_coalesce<'a>(
-  left_doc: Doc<'a>,
-  operator_doc: Doc<'a>,
+  left: impl FnOnce(&mut Context<'a>),
+  operator: impl FnOnce(&mut Context<'a>),
   right_node: BinaryExpressionSyntax<'a>,
   c: &mut Context<'a>,
-) -> Doc<'a> {
-  let d = c.d;
-  let group_id = c.next_group_id("BreakBeforeCoalesce");
-  let docs = binary_expression::print_parts(right_node.0, c);
-  let rest = &docs[1..];
-  d.group_of([
-    d.group(left_doc),
-    operator_doc,
-    d.group_with_id(Some(group_id), d.indent(Doc::LINE)),
-    d.indent_if_break(
-      d.group_of([
-        docs[0],
-        d.if_break(
-          d.concat_iter(rest.iter().copied()),
-          d.indent(d.concat_iter(rest.iter().copied())),
-          Some(group_id),
-        ),
-      ]),
-      group_id,
-    ),
-  ])
+) {
+  c.group(|c| {
+    c.group(left);
+    operator(c);
+    let group_id = c.next_group_id("BreakBeforeCoalesce");
+    c.group_with_id(group_id, |c| c.indent(Context::line));
+    c.indent_if_break(group_id, |c| {
+      c.group(|c| {
+        // The parts after the first are in the `IfBreak` twice.
+        let mut rest = binary_expression::Rest::piece();
+        binary_expression::print_parts(right_node.0, c, &mut Some(&mut rest));
+        let rest = rest.finish(c);
+        c.if_break(group_id, |c| c.emit(rest), |c| c.indent(|c| c.emit(rest)));
+      })
+    });
+  })
 }
-
 fn determine_layout(left_node: Node<'_>, right_node: Node<'_>) -> Layout {
   if right_node.leading_trivia().any_comment() {
     return Layout::BreakAfterOperator;

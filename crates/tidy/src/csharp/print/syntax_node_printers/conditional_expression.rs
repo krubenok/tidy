@@ -2,7 +2,7 @@
 
 use super::super::prelude::*;
 
-pub(crate) fn print<'a>(node: ConditionalExpressionSyntax<'a>, c: &mut Context<'a>) -> Doc<'a> {
+pub(crate) fn print<'a>(node: ConditionalExpressionSyntax<'a>, c: &mut Context<'a>) {
   if node.when_true().kind() != SyntaxKind::ConditionalExpression
     && node.when_false().kind() == SyntaxKind::ConditionalExpression
   {
@@ -15,83 +15,69 @@ pub(crate) fn print<'a>(node: ConditionalExpressionSyntax<'a>, c: &mut Context<'
 pub(crate) fn print_with_regular_formatting<'a>(
   node: ConditionalExpressionSyntax<'a>,
   c: &mut Context<'a>,
-) -> Doc<'a> {
-  let d = c.d;
-  let when_true = match node.when_true() {
-    it if it.kind() == SyntaxKind::ConditionalExpression => {
-      print_with_regular_formatting(ConditionalExpressionSyntax(it), c)
-    }
-    it => node::print(it, c),
+) {
+  // CSharpier prints both branches before the condition.
+  let branch = |branch: Node<'a>, c: &mut Context<'a>| {
+    c.piece(|c| {
+      if branch.kind() == SyntaxKind::ConditionalExpression {
+        print_with_regular_formatting(ConditionalExpressionSyntax(branch), c)
+      } else {
+        node::print(branch, c)
+      }
+    })
   };
-  let when_false = match node.when_false() {
-    it if it.kind() == SyntaxKind::ConditionalExpression => {
-      print_with_regular_formatting(ConditionalExpressionSyntax(it), c)
-    }
-    it => node::print(it, c),
-  };
-  let inner_contents = [
-    Doc::LINE,
-    token::print_with_suffix(node.question_token(), Doc::Text(" "), c),
-    when_true,
-    Doc::LINE,
-    token::print_with_suffix(node.colon_token(), Doc::Text(" "), c),
-    when_false,
-  ];
+  let when_true = branch(node.when_true(), c);
+  let when_false = branch(node.when_false(), c);
   let parent_is_conditional =
     node.parent().is_some_and(|it| it.kind() == SyntaxKind::ConditionalExpression);
   let condition = node.condition();
-  let outer_contents = [
-    if parent_is_conditional { Doc::BreakParent } else { Doc::Null },
+  let outer_contents = |c: &mut Context<'a>| {
+    c.emit(if parent_is_conditional { Doc::BreakParent } else { Doc::Null });
     if node.parent().is_some_and(|it| it.kind() == SyntaxKind::ReturnStatement)
       && (nodes::is_binary_expression(condition.kind())
         || condition.kind() == SyntaxKind::IsPatternExpression)
     {
-      let condition = node::print(condition, c);
-      d.indent(d.group_of([d.if_break(Doc::SOFT_LINE, Doc::Null, None), condition]))
+      c.indent(|c| {
+        c.group(|c| {
+          c.if_break(GroupId::NONE, Context::soft_line, Context::null);
+          node::print(condition, c);
+        })
+      });
     } else {
-      node::print(condition, c)
-    },
-    d.indent_of(inner_contents),
-  ];
-  if parent_is_conditional { d.concat(outer_contents) } else { d.group_of(outer_contents) }
+      node::print(condition, c);
+    }
+    c.indent(|c| {
+      c.line();
+      // CSharpier prints these tokens before the condition.
+      c.check_order();
+      token::print_with_suffix(node.question_token(), Doc::Text(" "), c);
+      c.emit(when_true);
+      c.line();
+      token::print_with_suffix(node.colon_token(), Doc::Text(" "), c);
+      c.emit(when_false);
+    });
+  };
+  if parent_is_conditional { c.concat(outer_contents) } else { c.group(outer_contents) }
 }
 
 /// A chain of conditionals, in the `WhenFalse` of each: like a switch expression.
-fn print_with_chained_formatting<'a>(
-  node: ConditionalExpressionSyntax<'a>,
-  c: &mut Context<'a>,
-) -> Doc<'a> {
-  let d = c.d;
+fn print_with_chained_formatting<'a>(node: ConditionalExpressionSyntax<'a>, c: &mut Context<'a>) {
   let when_true_is_conditional = node.when_true().kind() == SyntaxKind::ConditionalExpression;
-  let when_true = if when_true_is_conditional {
-    print_with_chained_formatting(ConditionalExpressionSyntax(node.when_true()), c)
-  } else {
-    node::print(node.when_true(), c)
-  };
-  let when_false = match node.when_false() {
+  // CSharpier prints both branches before the condition.
+  let when_true = c.piece(|c| {
+    if when_true_is_conditional {
+      print_with_chained_formatting(ConditionalExpressionSyntax(node.when_true()), c)
+    } else {
+      node::print(node.when_true(), c)
+    }
+  });
+  let when_false = c.piece(|c| match node.when_false() {
     it if it.kind() == SyntaxKind::ConditionalExpression => {
       print_with_chained_formatting(ConditionalExpressionSyntax(it), c)
     }
     it => node::print(it, c),
-  };
+  });
   let parent = node.parent();
-  let contents = d.group_of([
-    if parent.is_some_and(|it| it.kind() == SyntaxKind::ConditionalExpression) {
-      Doc::BreakParent
-    } else {
-      Doc::Null
-    },
-    d.group_of([
-      node::print(node.condition(), c),
-      d.indent_of([
-        Doc::LINE,
-        token::print_with_suffix(node.question_token(), Doc::Text(" "), c),
-        d.indent_if(when_true_is_conditional, when_true),
-      ]),
-    ]),
-    Doc::LINE,
-    d.group_of([token::print_with_suffix(node.colon_token(), Doc::Text(" "), c), when_false]),
-  ]);
   let indent = parent.is_some_and(|parent| match parent.kind() {
     SyntaxKind::ReturnStatement => true,
     SyntaxKind::Argument => parent.parent().is_some_and(|it| {
@@ -99,5 +85,26 @@ fn print_with_chained_formatting<'a>(
     }),
     _ => false,
   });
-  if indent { d.indent(contents) } else { contents }
+  c.indent_if(indent, |c| {
+    c.group(|c| {
+      c.emit(if parent.is_some_and(|it| it.kind() == SyntaxKind::ConditionalExpression) {
+        Doc::BreakParent
+      } else {
+        Doc::Null
+      });
+      c.group(|c| {
+        node::print(node.condition(), c);
+        c.indent(|c| {
+          c.line();
+          token::print_with_suffix(node.question_token(), Doc::Text(" "), c);
+          c.indent_if(when_true_is_conditional, |c| c.emit(when_true));
+        });
+      });
+      c.line();
+      c.group(|c| {
+        token::print_with_suffix(node.colon_token(), Doc::Text(" "), c);
+        c.emit(when_false);
+      });
+    })
+  })
 }

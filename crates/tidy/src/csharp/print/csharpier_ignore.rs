@@ -55,55 +55,66 @@ pub(crate) fn is_node_ignored(node: Node<'_>) -> bool {
   }) && has_ignore_comment(node)
 }
 
+/// `PrintNodesRespectingRangeIgnore`, and the docs joined by `separator`: `Doc.Concat` of them.
 pub(crate) fn print_nodes_respecting_range_ignore<'a, T: Typed<'a> + Into<Node<'a>> + 'a>(
   list: SyntaxList<'a, T>,
+  separator: Doc<'a>,
   c: &mut Context<'a>,
-) -> BumpVec<'a, Doc<'a>> {
-  let d = c.d;
-  let mut statements = d.vec(list.len());
-  let mut unformatted_code: Option<String> = None;
-  let mut print_unformatted = false;
-  let mut first_unformatted_node: Option<Node<'a>> = None;
-  for node in list.iter() {
-    let node: Node<'a> = node.into();
-    if c.ignores && token::has_leading_comment_matching(node.leading_trivia(), is_ignore_end) {
-      let ignored = d.str(dotnet_trim(unformatted_code.as_deref().unwrap_or_default()));
-      statements.push(ignored_code(first_unformatted_node, ignored, c));
-      if let Some(code) = &mut unformatted_code {
-        code.clear();
+) {
+  c.concat(|c| {
+    let mut count = 0;
+    let mut push = |c: &mut Context<'a>| {
+      if count != 0 {
+        c.emit(separator);
       }
-      first_unformatted_node = None;
-      print_unformatted = false;
-    } else if c.ignores
-      && token::has_leading_comment_matching(node.leading_trivia(), is_ignore_start)
+      count += 1;
+    };
+    let mut unformatted_code: Option<String> = None;
+    let mut print_unformatted = false;
+    let mut first_unformatted_node: Option<Node<'a>> = None;
+    for node in list.iter() {
+      let node: Node<'a> = node.into();
+      if c.ignores && token::has_leading_comment_matching(node.leading_trivia(), is_ignore_end) {
+        let ignored = c.str(dotnet_trim(unformatted_code.as_deref().unwrap_or_default()));
+        push(c);
+        ignored_code(first_unformatted_node, ignored, c);
+        if let Some(code) = &mut unformatted_code {
+          code.clear();
+        }
+        first_unformatted_node = None;
+        print_unformatted = false;
+      } else if c.ignores
+        && token::has_leading_comment_matching(node.leading_trivia(), is_ignore_start)
+      {
+        first_unformatted_node.get_or_insert(node);
+        print_unformatted = true;
+      }
+      if print_unformatted {
+        print_without_formatting(node, c, unformatted_code.get_or_insert_with(String::new));
+      } else {
+        push(c);
+        node::print(node, c);
+      }
+    }
+    if let Some(code) = unformatted_code
+      && !code.is_empty()
     {
-      first_unformatted_node.get_or_insert(node);
-      print_unformatted = true;
+      let ignored = c.str(dotnet_trim(&code));
+      push(c);
+      ignored_code(first_unformatted_node, ignored, c);
     }
-    if print_unformatted {
-      print_without_formatting(node, c, unformatted_code.get_or_insert_with(String::new));
-    } else {
-      statements.push(node::print(node, c));
-    }
-  }
-  if let Some(code) = unformatted_code
-    && !code.is_empty()
-  {
-    let ignored = d.str(dotnet_trim(&code));
-    statements.push(ignored_code(first_unformatted_node, ignored, c));
-  }
-  statements
+  })
 }
 
-fn ignored_code<'a>(first: Option<Node<'a>>, code: &'a str, c: &Context<'a>) -> Doc<'a> {
+fn ignored_code<'a>(first: Option<Node<'a>>, code: &'a str, c: &mut Context<'a>) {
   match first {
-    Some(node) if node.is_statement() => {
-      c.d.concat([extra_new_lines::print(node), Doc::Text(code)])
-    }
-    _ => Doc::Text(code),
+    Some(node) if node.is_statement() => c.concat(|c| {
+      c.emit(extra_new_lines::print(node));
+      c.text(code);
+    }),
+    _ => c.text(code),
   }
 }
-
 /// `PrintWithoutFormatting` of a node: its text, with the whitespace at the ends of lines trimmed.
 pub(crate) fn print_without_formatting(node: Node<'_>, c: &Context<'_>, output: &mut String) {
   replace_line_endings(node.full_text(), c.line_ending, output);
@@ -140,7 +151,7 @@ pub(crate) fn replace_line_endings(text: &str, line_ending: &str, output: &mut S
 pub(crate) fn print_without_formatting_trimmed<'a>(node: Node<'a>, c: &Context<'a>) -> &'a str {
   let mut code = String::new();
   print_without_formatting(node, c, &mut code);
-  c.d.str(dotnet_trim(&code))
+  c.str(dotnet_trim(&code))
 }
 
 #[cfg(test)]

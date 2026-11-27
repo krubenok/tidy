@@ -4,34 +4,43 @@ use super::prelude::*;
 use SyntaxKind as K;
 
 /// `Node.Print`.
-pub(crate) fn print<'a>(node: Node<'a>, c: &mut Context<'a>) -> Doc<'a> {
+pub(crate) fn print<'a>(node: Node<'a>, c: &mut Context<'a>) {
   if c.state.printing_depth > 200 {
     c.state.too_deep = true;
-    return Doc::Null;
+    return c.null();
   }
   if c.ignores && csharpier_ignore::is_node_ignored(node) {
-    let unformatted_code = Doc::Text(csharpier_ignore::print_without_formatting_trimmed(node, c));
+    let unformatted_code = csharpier_ignore::print_without_formatting_trimmed(node, c);
     return if node.is_statement() {
-      c.d.concat([extra_new_lines::print(node), unformatted_code])
+      c.concat(|c| {
+        c.emit(extra_new_lines::print(node));
+        c.text(unformatted_code);
+      })
     } else {
-      unformatted_code
+      c.text(unformatted_code)
     };
   }
   c.state.printing_depth += 1;
-  let doc = dispatch(node, c);
+  #[cfg(tidy_bench)]
+  crate::csharp::profile::count(11, 1);
+  dispatch(node, c);
   c.state.printing_depth -= 1;
-  doc
 }
 
 /// `Node.Print` of a node that may be missing.
-pub(crate) fn print_opt<'a>(node: Option<Node<'a>>, c: &mut Context<'a>) -> Doc<'a> {
+pub(crate) fn print_opt<'a>(node: Option<Node<'a>>, c: &mut Context<'a>) {
   match node {
     Some(node) => print(node, c),
-    None => Doc::Null,
+    None => c.null(),
   }
 }
 
-fn dispatch<'a>(node: Node<'a>, c: &mut Context<'a>) -> Doc<'a> {
+/// `Node.Print`, to the side: a piece to place later.
+pub(crate) fn piece<'a>(node: Node<'a>, c: &mut Context<'a>) -> Doc<'a> {
+  c.piece(|c| print(node, c))
+}
+
+fn dispatch<'a>(node: Node<'a>, c: &mut Context<'a>) {
   let n = node;
   match node.kind() {
     K::IdentifierName => identifier_name::print(IdentifierNameSyntax(n), c),
@@ -216,8 +225,8 @@ fn dispatch<'a>(node: Node<'a>, c: &mut Context<'a>) -> Doc<'a> {
     K::NameEquals => name_equals::print(NameEqualsSyntax(n), c),
     K::NamespaceDeclaration => namespace_declaration::print(NamespaceDeclarationSyntax(n), c),
     K::NullableType => nullable_type::print(NullableTypeSyntax(n), c),
-    K::OmittedArraySizeExpression => Doc::Null,
-    K::OmittedTypeArgument => Doc::Null,
+    K::OmittedArraySizeExpression => c.null(),
+    K::OmittedTypeArgument => c.null(),
     K::OrderByClause => order_by_clause::print(OrderByClauseSyntax(n), c),
     K::ParenthesizedExpression => {
       parenthesized_expression::print(ParenthesizedExpressionSyntax(n), c)

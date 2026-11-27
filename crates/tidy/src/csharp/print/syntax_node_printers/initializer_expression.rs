@@ -5,18 +5,17 @@ use super::super::prelude::*;
 pub(crate) fn print_optional_with_line<'a>(
   node: Option<InitializerExpressionSyntax<'a>>,
   c: &mut Context<'a>,
-) -> Doc<'a> {
+) {
   match node {
-    Some(node) => {
-      let printed = print(node, c);
-      c.d.concat([Doc::LINE, printed])
-    }
-    None => Doc::Null,
+    Some(node) => c.concat(|c| {
+      c.line();
+      print(node, c);
+    }),
+    None => c.null(),
   }
 }
 
-pub(crate) fn print<'a>(node: InitializerExpressionSyntax<'a>, c: &mut Context<'a>) -> Doc<'a> {
-  let d = c.d;
+pub(crate) fn print<'a>(node: InitializerExpressionSyntax<'a>, c: &mut Context<'a>) {
   let kind = node.kind();
   let separator = if node.parent().is_some_and(|parent| {
     nodes::is_assignment_expression(parent.kind())
@@ -36,23 +35,6 @@ pub(crate) fn print<'a>(node: InitializerExpressionSyntax<'a>, c: &mut Context<'
     || (kind == SyntaxKind::ArrayInitializerExpression
       && first_kind == Some(SyntaxKind::ArrayInitializerExpression));
   let line = if always_break { Doc::HARD_LINE } else { Doc::LINE };
-  let result = d.concat([
-    separator,
-    token::print(node.open_brace_token(), c),
-    if expressions.is_empty() {
-      Doc::Text(" ")
-    } else {
-      let printed = separated_syntax_list::print_with_trailing_comma(
-        expressions,
-        node::print,
-        line,
-        c,
-        (kind != SyntaxKind::ComplexElementInitializerExpression).then(|| node.close_brace_token()),
-      );
-      d.concat([d.indent_of([line, printed]), line])
-    },
-    token::print(node.close_brace_token(), c),
-  ]);
   let in_creation = node.parent().is_some_and(|it| {
     matches!(
       it.kind(),
@@ -63,9 +45,34 @@ pub(crate) fn print<'a>(node: InitializerExpressionSyntax<'a>, c: &mut Context<'
         | SyntaxKind::ImplicitObjectCreationExpression
     )
   });
+  let result = |c: &mut Context<'a>| {
+    c.concat(|c| {
+      c.emit(separator);
+      token::print(node.open_brace_token(), c);
+      if expressions.is_empty() {
+        c.text(" ");
+      } else {
+        c.concat(|c| {
+          c.indent(|c| {
+            c.emit(line);
+            separated_syntax_list::print_with_trailing_comma(
+              expressions,
+              node::print,
+              line,
+              c,
+              (kind != SyntaxKind::ComplexElementInitializerExpression)
+                .then(|| node.close_brace_token()),
+            );
+          });
+          c.emit(line);
+        });
+      }
+      token::print(node.close_brace_token(), c);
+    })
+  };
   if !in_creation && kind != SyntaxKind::WithInitializerExpression {
-    d.group(result)
+    c.group(result)
   } else {
-    result
+    result(c)
   }
 }

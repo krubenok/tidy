@@ -73,12 +73,14 @@ impl Formatter {
     }
     let print = print_options(options, text);
     print::print(&self.tree, &print, &mut self.output)?;
-    for set in preprocessor::sets(&self.tree) {
-      let symbols: Vec<&str> = set.iter().map(String::as_str).collect();
-      std::mem::swap(&mut self.output, &mut self.scratch);
-      self.output.clear();
-      parse::parse(&self.scratch, &symbols, &mut self.tree)?;
-      print::print(&self.tree, &print, &mut self.output)?;
+    if self.tree.has_directives {
+      for set in preprocessor::sets(&self.tree) {
+        let symbols: Vec<&str> = set.iter().map(String::as_str).collect();
+        std::mem::swap(&mut self.output, &mut self.scratch);
+        self.output.clear();
+        parse::parse(&self.scratch, &symbols, &mut self.tree)?;
+        print::print(&self.tree, &print, &mut self.output)?;
+      }
     }
     Ok(crate::with_bom(bom, &mut self.output))
   }

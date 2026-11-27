@@ -107,6 +107,7 @@ fn place_structures(tree: &mut Tree, structures: &Tree, placed: &[(u32, u32)]) {
   if placed.is_empty() {
     return;
   }
+  tree.has_directives = true;
   let (nodes, slots, tokens, trivia) = (
     tree.nodes.len() as u32,
     tree.slots.len() as u32,

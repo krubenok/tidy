@@ -48,6 +48,7 @@ pub(super) struct Hole {
 pub(super) struct Lexer<'t> {
   pub(super) text: &'t str,
   pub(super) bytes: &'t [u8],
+  pub(super) ascii: bool,
   pub(super) pos: usize,
   /// Where the text ends for the lexer: the end of an interpolation's expression, or of the text.
   pub(super) limit: usize,
@@ -102,6 +103,7 @@ impl<'t> Lexer<'t> {
     Lexer {
       text,
       bytes: text.as_bytes(),
+      ascii: text.is_ascii(),
       pos: 0,
       limit: text.len(),
       floor: 0,
@@ -170,12 +172,6 @@ impl<'t> Lexer<'t> {
     self.pos >= self.limit
   }
 
-  /// Whether trivia may start at the position: false for most tokens' trailing trivia.
-  #[inline]
-  fn may_start_trivia(&self) -> bool {
-    self.pos < self.limit && MAY_START_TRIVIA[self.bytes[self.pos] as usize]
-  }
-
   /// The character at `at`, and its length in bytes.
   #[inline]
   pub(super) fn char_at(&self, at: usize) -> (char, usize) {
@@ -241,6 +237,20 @@ impl<'t> Lexer<'t> {
   pub(super) fn skip_whitespace(&mut self) {
     let bytes = &self.bytes[..self.limit];
     let mut pos = self.pos;
+    if self.ascii {
+      while pos < bytes.len() {
+        while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t') {
+          pos += 1;
+        }
+        if pos < bytes.len() && matches!(bytes[pos], 0x0B | 0x0C | 0x1A) {
+          pos += 1;
+        } else {
+          break;
+        }
+      }
+      self.pos = pos;
+      return;
+    }
     loop {
       while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t') {
         pos += 1;
@@ -270,11 +280,14 @@ impl<'t> Lexer<'t> {
     let mut only_whitespace_on_line = !trailing;
     loop {
       let start = self.pos;
-      let mut byte = self.peek(0);
-      if self.at_end() || !MAY_START_TRIVIA[byte as usize] {
+      if start >= self.limit {
         return Ok(());
       }
-      if byte >= 0x80 {
+      let mut byte = self.bytes[start];
+      if !MAY_START_TRIVIA[byte as usize] {
+        return Ok(());
+      }
+      if !self.ascii && byte >= 0x80 {
         if self.whitespace_at(start) > 0 {
           byte = b' ';
         } else if self.is_newline(start) {
@@ -370,6 +383,13 @@ impl<'t> Lexer<'t> {
   pub(super) fn skip_to_end_of_line(&mut self) {
     let bytes = &self.bytes[..self.limit];
     let mut pos = self.pos;
+    if self.ascii {
+      match memchr::memchr2(b'\n', b'\r', &bytes[pos..]) {
+        Some(skip) => self.pos = pos + skip,
+        None => self.pos = bytes.len(),
+      }
+      return;
+    }
     loop {
       let Some(skip) =
         bytes[pos..].iter().position(|&byte| byte == b'\n' || byte == b'\r' || byte >= 0xC2)
@@ -389,16 +409,18 @@ impl<'t> Lexer<'t> {
 
   /// Skips a `/* */` comment whose `/*` is read, or Razor's `@* *@`.
   pub(super) fn skip_block_comment(&mut self, start: usize, delimiter: u8) -> LResult<()> {
-    loop {
-      if self.at_end() {
-        return self.fail(start, "End-of-file found, '*/' expected");
-      }
-      if self.bytes[self.pos] == b'*' && self.peek(1) == delimiter {
-        self.pos += 2;
+    let bytes = &self.bytes[..self.limit];
+    let mut pos = self.pos;
+    while let Some(offset) = memchr::memchr(b'*', &bytes[pos..]) {
+      pos += offset;
+      if pos + 1 < bytes.len() && bytes[pos + 1] == delimiter {
+        self.pos = pos + 2;
         return Ok(());
       }
-      self.pos += 1;
+      pos += 1;
     }
+    self.pos = bytes.len();
+    self.fail(start, "End-of-file found, '*/' expected")
   }
 
   /// Reads a documentation comment of `///` lines, through the line break of its last line, as Roslyn's
@@ -439,8 +461,24 @@ impl<'t> Lexer<'t> {
   pub(super) fn lex_token(&mut self, out: &mut Vec<Lexed>) -> LResult<SyntaxKind> {
     let leading = self.trivia.len() as u32;
     let following = self.pos > 0;
-    if self.may_start_trivia() {
-      self.lex_trivia(following, false)?;
+    let bytes = &self.bytes[..self.limit];
+    if self.pos < bytes.len() {
+      let b = bytes[self.pos];
+      if b == b' ' || b == b'\t' {
+        let mut at = self.pos + 1;
+        while at < bytes.len() && (bytes[at] == b' ' || bytes[at] == b'\t') {
+          at += 1;
+        }
+        if at == bytes.len() || !MAY_START_TRIVIA[bytes[at] as usize] {
+          let start = self.pos;
+          self.pos = at;
+          self.add_trivia(SyntaxKind::WhitespaceTrivia, start, NONE);
+        } else {
+          self.lex_trivia(following, false)?;
+        }
+      } else if MAY_START_TRIVIA[b as usize] {
+        self.lex_trivia(following, false)?;
+      }
     }
     let trailing = self.trivia.len() as u32;
     let start = self.pos;
@@ -451,8 +489,41 @@ impl<'t> Lexer<'t> {
     }
     let len = (self.pos - start) as u32;
     let trailing_start = self.trivia.len() as u32;
-    if kind != SyntaxKind::EndOfFileToken && self.may_start_trivia() {
-      self.lex_trivia(true, true)?;
+    if kind != SyntaxKind::EndOfFileToken && self.pos < bytes.len() {
+      let b = bytes[self.pos];
+      if b == b'\n' {
+        let nl_start = self.pos;
+        self.pos += 1;
+        self.add_trivia(SyntaxKind::EndOfLineTrivia, nl_start, NONE);
+      } else if b == b'\r' {
+        let nl_start = self.pos;
+        self.pos += if nl_start + 1 < bytes.len() && bytes[nl_start + 1] == b'\n' { 2 } else { 1 };
+        self.add_trivia(SyntaxKind::EndOfLineTrivia, nl_start, NONE);
+      } else if b == b' ' || b == b'\t' {
+        let ws_start = self.pos;
+        let mut p = ws_start + 1;
+        while p < bytes.len() && (bytes[p] == b' ' || bytes[p] == b'\t') {
+          p += 1;
+        }
+        if p == bytes.len() || !MAY_START_TRIVIA[bytes[p] as usize] {
+          self.pos = p;
+          self.add_trivia(SyntaxKind::WhitespaceTrivia, ws_start, NONE);
+        } else if bytes[p] == b'\n' {
+          self.pos = p;
+          self.add_trivia(SyntaxKind::WhitespaceTrivia, ws_start, NONE);
+          self.pos = p + 1;
+          self.add_trivia(SyntaxKind::EndOfLineTrivia, p, NONE);
+        } else if bytes[p] == b'\r' {
+          self.pos = p;
+          self.add_trivia(SyntaxKind::WhitespaceTrivia, ws_start, NONE);
+          self.pos = p + if p + 1 < bytes.len() && bytes[p + 1] == b'\n' { 2 } else { 1 };
+          self.add_trivia(SyntaxKind::EndOfLineTrivia, p, NONE);
+        } else {
+          self.lex_trivia(true, true)?;
+        }
+      } else if MAY_START_TRIVIA[b as usize] {
+        self.lex_trivia(true, true)?;
+      }
     }
     let end = self.trivia.len() as u32;
     if kind == SyntaxKind::InterpolatedStringToken {

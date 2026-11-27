@@ -140,7 +140,16 @@ impl<'a> Parser<'a> {
   }
 
   /// Roslyn's `PeekToken(n)`: never past the end of the file.
+  #[inline]
   pub(super) fn peek(&self, n: usize) -> &Lexed {
+    if n == 1 {
+      let at = self.pos;
+      return if self.tokens[at].kind == K::EndOfFileToken {
+        &self.tokens[at]
+      } else {
+        &self.tokens[at + 1]
+      };
+    }
     let mut at = self.pos;
     for _ in 0..n {
       if self.tokens[at].kind == K::EndOfFileToken {
@@ -245,9 +254,12 @@ impl<'a> Parser<'a> {
   }
 
   /// Fails for a construct that nests too deeply.
+  #[inline]
   pub(super) fn enter(&mut self) -> PResult<()> {
     self.depth += 1;
-    if self.depth > MAX_DEPTH || self.stack.abs_diff(stack_position()) > STACK_BUDGET {
+    if self.depth > MAX_DEPTH
+      || (self.depth & 31 == 0 && self.stack.abs_diff(stack_position()) > STACK_BUDGET)
+    {
       let fail = Fail { at: self.cur().start, message: super::TOO_DEEP };
       self.fatal.get_or_insert(fail);
       return Err(fail);
@@ -361,9 +373,8 @@ impl<'a> Parser<'a> {
     let id = tree.nodes.len() as u32;
     let first_slot = tree.slots.len() as u32;
     let (mut first_token, mut end_token) = (NONE, 0);
-    tree.slots.reserve(slots.len());
+    tree.slots.extend_from_slice(slots);
     for &slot in slots {
-      tree.slots.push(slot);
       let (start, end) = if let Some(token) = slot.as_token() {
         tree.tokens[token as usize].parent = id;
         (token, token + 1)

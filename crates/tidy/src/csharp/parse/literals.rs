@@ -201,6 +201,41 @@ impl Lexer<'_> {
   /// Roslyn's `ScanNumericLiteral`, from a digit or a `.` before one.
   pub(super) fn scan_number(&mut self) -> LResult<SyntaxKind> {
     let start = self.pos;
+    let bytes = &self.bytes[..self.limit];
+    // Fast path for plain decimal integers that fit in u64 (<= 18 digits, no prefix/suffix/dot/underscore).
+    if start < bytes.len() && bytes[start].is_ascii_digit() {
+      let mut at = start + 1;
+      while at < bytes.len() && bytes[at].is_ascii_digit() {
+        at += 1;
+      }
+      if at - start <= 18
+        && (at == bytes.len()
+          || !matches!(
+            bytes[at],
+            b'_'
+              | b'.'
+              | b'e'
+              | b'E'
+              | b'f'
+              | b'F'
+              | b'd'
+              | b'D'
+              | b'm'
+              | b'M'
+              | b'u'
+              | b'U'
+              | b'l'
+              | b'L'
+              | b'x'
+              | b'X'
+              | b'b'
+              | b'B'
+          ))
+      {
+        self.pos = at;
+        return Ok(SyntaxKind::NumericLiteralToken);
+      }
+    }
     let mut digits = std::mem::take(&mut self.scratch);
     digits.clear();
     let (mut hex, mut binary) = (false, false);
@@ -416,10 +451,16 @@ impl Lexer<'_> {
         // Only a character literal counts its characters: skip a string's plain ones.
         let bytes = &self.bytes[..self.limit];
         let rest = &bytes[self.pos..];
-        let plain = rest
-          .iter()
-          .position(|&byte| matches!(byte, b'"' | b'\\' | b'\r' | b'\n') || byte >= 0xC2);
-        self.pos += plain.unwrap_or(rest.len());
+        let plain = if self.ascii {
+          let end = memchr::memchr3(b'"', b'\\', b'\n', rest).unwrap_or(rest.len());
+          memchr::memchr(b'\r', &rest[..end]).unwrap_or(end)
+        } else {
+          rest
+            .iter()
+            .position(|&byte| matches!(byte, b'"' | b'\\' | b'\r' | b'\n') || byte >= 0xC2)
+            .unwrap_or(rest.len())
+        };
+        self.pos += plain;
       }
       if self.at_end() || self.is_newline(self.pos) {
         return self.fail(start, "Newline in constant");

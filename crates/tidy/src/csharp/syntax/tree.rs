@@ -97,6 +97,7 @@ pub struct Tree {
   pub(crate) tokens: Vec<TokenData>,
   pub(crate) trivia: Vec<TriviaData>,
   pub(crate) root: u32,
+  pub(crate) has_directives: bool,
 }
 
 impl Tree {
@@ -108,6 +109,7 @@ impl Tree {
     self.tokens.clear();
     self.trivia.clear();
     self.root = NONE;
+    self.has_directives = false;
   }
 
   pub fn text(&self) -> &str {
@@ -136,6 +138,9 @@ impl Tree {
     len: u32,
     structure: u32,
   ) -> u32 {
+    if is_directive(kind) {
+      self.has_directives = true;
+    }
     self.trivia.push(TriviaData { kind, start, len, structure });
     self.trivia.len() as u32 - 1
   }
@@ -481,6 +486,9 @@ impl<'t> Node<'t> {
 
   /// Roslyn's `ContainsDirectives`: whether any of its tokens has a directive in its trivia.
   pub fn contains_directives(self) -> bool {
+    if !self.tree.has_directives {
+      return false;
+    }
     self.tokens().any(|token| {
       token
         .leading_trivia()

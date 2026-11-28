@@ -2658,6 +2658,15 @@
         "input": "export namespace N {\nexport type A = {\n/**\n * Whitespace sensitivity in HTML, Vue, Handlebars and XML. `strict` for XML.\n */\na?: string;\n};\n}\n",
         "prettier": "export namespace N {\n  export type A = {\n    /**\n     * Whitespace sensitivity in HTML, Vue, Handlebars and XML. `strict` for XML.\n     */\n    a?: string;\n  };\n}\n",
         "tidy": "export namespace N {\n  export type A = {\n    /**\n     * Whitespace sensitivity in HTML, Vue, Handlebars and XML. `strict` for\n     * XML.\n     */\n    a?: string;\n  };\n}\n"
+      },
+      {
+        "parsers": [
+          "babel",
+          "typescript"
+        ],
+        "input": "/**\n * ```ts ignore\n * add(1,2)\n * ```\n */\nlet a;\n",
+        "prettier": "/**\n * ```ts ignore\n * add(1,2)\n * ```\n */\nlet a;\n",
+        "tidy": "/**\n * ```ts ignore\n * add(1, 2);\n * ```\n */\nlet a;\n"
       }
     ]
   },

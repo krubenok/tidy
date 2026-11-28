@@ -1,6 +1,6 @@
 //! Descriptions are Markdown. They're parsed as Markdown and printed the way prettier-plugin-jsdoc prints them.
 
-use super::embedded::{format_embedded_js, format_embedded_language, is_js_ts_lang};
+use super::embedded::{format_embedded_js, format_embedded_language, info_lang, is_js_ts_lang};
 use super::line_buffer::LineBuffer;
 use super::markers::{ListMarker, list_marker};
 use super::mdast::{Kind, Node, NodeId, ReferenceType, Str, Tree};
@@ -815,7 +815,8 @@ impl<'a> Serializer<'a> {
       lines.push_empty();
     }
     let value = self.str(code.value);
-    let lang = (!code.second.is_null()).then(|| self.str(code.second));
+    let info = (!code.second.is_null()).then(|| self.str(code.second));
+    let lang = info.map(info_lang);
     let width = self.max_width.saturating_sub(4);
     let formatted: Bytes<'_> = match lang {
       Some(lang) if !is_js_ts_lang(lang) => {
@@ -825,11 +826,13 @@ impl<'a> Serializer<'a> {
     }
     .map_or(Cow::Borrowed(value), Cow::Owned);
     if lang.is_some_and(|lang| !lang.is_empty()) || self.prefer_code_fences {
-      lines.push([b"```", lang.unwrap_or_default()].concat());
+      let info = info.unwrap_or_default();
+      let fence = fence_for(info, &formatted);
+      lines.push([&fence[..], info].concat());
       for line in super::text::lines(&formatted) {
         lines.push(line);
       }
-      lines.push(b"```");
+      lines.push(&fence);
       return;
     }
     // Without a language it's indented by exactly four spaces.
@@ -846,6 +849,19 @@ impl<'a> Serializer<'a> {
       }
     }
   }
+}
+
+/// Backticks, or tildes when `info` holds a backtick, one more than any line of `code` starts with.
+fn fence_for(info: &[u8], code: &[u8]) -> Vec<u8> {
+  let marker = if info.contains(&b'`') { b'~' } else { b'`' };
+  let longest = super::text::lines(code)
+    .map(|line| {
+      let line = strings::trim_unicode_whitespace_start(line);
+      line.iter().take_while(|&&byte| byte == marker).count()
+    })
+    .max()
+    .unwrap_or(0);
+  vec![marker; longest.max(2) + 1]
 }
 
 /// True if `html` starts with a tag that has a name.

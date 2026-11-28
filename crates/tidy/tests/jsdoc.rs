@@ -164,3 +164,39 @@ fn keeps_a_regular_expression_in_a_default() {
   let input = "/**\n * Modules left out.\n *\n * @default [/^node:/, { a: /b,c/ }]\n */\nlet a;\n";
   assert_eq!(format(input, "a.ts", &Options::default()), input);
 }
+
+#[test]
+fn keeps_the_info_string_of_a_fence() {
+  let input = "/**\n * Adds.\n *\n * ```ts ignore\n * add(1,2)\n * ```\n *\n * ```ts title=x\n * add(1,2)\n * ```\n *\n * ```js {1,3}\n * add(1,2)\n * ```\n *\n * ```ts   ignore   title=\"a&amp;b\"\n * add(1,2)\n * ```\n *\n * - A list.\n *\n *   ```ts ignore\n *   add(1,2)\n *   ```\n */\nlet a;\n";
+  let expected = "/**\n * Adds.\n *\n * ```ts ignore\n * add(1, 2);\n * ```\n *\n * ```ts title=x\n * add(1, 2);\n * ```\n *\n * ```js {1,3}\n * add(1, 2);\n * ```\n *\n * ```ts   ignore   title=\"a&amp;b\"\n * add(1, 2);\n * ```\n *\n * - A list.\n *\n *   ```ts ignore\n *   add(1, 2);\n *   ```\n */\nlet a;\n";
+  let once = format(input, "a.ts", &Options::default());
+  assert_eq!(once, expected);
+  assert_eq!(format(&once, "a.ts", &Options::default()), once);
+}
+
+#[test]
+fn prints_a_tilde_fence_with_backticks_unless_its_info_holds_one() {
+  let input = "/**\n * Adds.\n *\n * ~~~ts ignore\n * add(1,2)\n * ~~~\n *\n * ~~~ts `a` b\n * add(1,2)\n * ~~~\n */\nlet a;\n";
+  let expected = "/**\n * Adds.\n *\n * ```ts ignore\n * add(1, 2);\n * ```\n *\n * ~~~ts `a` b\n * add(1, 2);\n * ~~~\n */\nlet a;\n";
+  let once = format(input, "a.ts", &Options::default());
+  assert_eq!(once, expected);
+  assert_eq!(format(&once, "a.ts", &Options::default()), once);
+}
+
+#[test]
+fn makes_a_fence_longer_than_the_fences_in_its_code() {
+  let input = "/**\n * Docs.\n *\n * ~~~md title=a\n * ```ts ignore\n * a\n * ```\n * ~~~\n *\n * ~~~~text\n * ~~~\n * `a` ``b``\n * ~~~\n */\nlet a;\n";
+  let expected = "/**\n * Docs.\n *\n * ````md title=a\n * ```ts ignore\n * a\n * ```\n * ````\n *\n * ```text\n * ~~~\n * `a` ``b``\n * ~~~\n * ```\n */\nlet a;\n";
+  let once = format(input, "a.ts", &Options::default());
+  assert_eq!(once, expected);
+  assert_eq!(format(&once, "a.ts", &Options::default()), once);
+}
+
+#[test]
+fn formats_an_example_fence_by_the_first_word_of_its_info() {
+  let input = "/**\n * @example\n * ```ts ignore\n * add(1,2)\n * ```\n */\nlet a;\n";
+  let expected = "/**\n * @example\n *   ```ts ignore\n *   add(1, 2);\n *   ```\n */\nlet a;\n";
+  let once = format(input, "a.ts", &Options::default());
+  assert_eq!(once, expected);
+  assert_eq!(format(&once, "a.ts", &Options::default()), once);
+}

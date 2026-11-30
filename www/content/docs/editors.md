@@ -5,7 +5,7 @@ group: Usage
 order: 6
 ---
 
-Each editor below runs the `tidy` binary with the buffer on stdin and its path in `--stdin=<path>`. tidy uses the path to pick the language and find the config files, so the result is the same as `tidy up`. A run takes a few milliseconds.
+VS Code, Zed and Neovim run the `tidy` binary with the buffer on stdin and its path in `--stdin=<path>`. JetBrains runs `tidy up` on the saved file instead. Either way, tidy uses the path to pick the language and find the config files, so the result is the same as `tidy up`. A run takes a few milliseconds.
 
 ## VS Code
 

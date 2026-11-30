@@ -5,7 +5,7 @@ group: About
 order: 3
 ---
 
-Four other formatters cover the same ground. The difference that matters most is whether the output is Prettier's.
+Five other formatters cover much of the same ground: Prettier, Biome, oxfmt, dprint and `bun fmt`. The difference that matters most is whether the output is Prettier's.
 
 ## At a glance
 
@@ -16,31 +16,35 @@ Four other formatters cover the same ground. The difference that matters most is
 | Runtime needed  | none     | Node       | none    | none              | none    |
 | Plugins         | none     | many       | none    | none              | many    |
 | Also lints      | no       | no         | yes     | no                | no      |
-| JS, TS, JSX     | yes      | yes        | yes     | yes               | yes     |
-| CSS, SCSS, Less | yes      | yes        | yes     | yes               | yes     |
-| HTML, Vue       | yes      | yes        | partial | partial           | yes     |
-| Markdown        | yes      | yes        | yes     | yes               | yes     |
-| YAML            | yes      | yes        | partial | yes               | yes     |
-| JSON, JSONC     | yes      | yes        | yes     | yes               | yes     |
-| TOML            | yes      | plugin     | no      | no                | plugin  |
+| JS, TS, JSX     | yes      | yes        | yes     | yes               | plugin  |
+| CSS, SCSS, Less | yes      | yes        | yes     | yes               | plugin  |
+| HTML, Vue       | yes      | yes        | partial | partial           | plugin  |
+| Markdown        | yes      | yes        | yes     | yes               | plugin  |
+| YAML            | yes      | yes        | partial | yes               | plugin  |
+| JSON, JSONC     | yes      | yes        | yes     | yes               | plugin  |
+| TOML            | yes      | plugin     | no      | yes               | plugin  |
 | XML, SVG        | yes      | plugin     | no      | no                | plugin  |
-| Dockerfile      | yes      | no         | no      | no                | plugin  |
+| Dockerfile      | yes      | plugin     | no      | no                | plugin  |
 | INI             | yes      | plugin     | no      | no                | no      |
-| GraphQL         | yes      | yes        | yes     | yes               | no      |
+| GraphQL         | yes      | yes        | yes     | yes               | plugin  |
+
+In Prettier's column, "plugin" is a separate package you install and register. dprint formats every language through a plugin.
+
+`bun fmt` is the formatter built into [Bun](https://bun.sh), the JavaScript runtime, so it needs Bun to run. Bun's docs say it prints the same output as Prettier. It's in the speed tables below, and tidy's HTML, Handlebars, CSS and JavaScript start from its Rust ports (see [Credits](/docs/credits/)).
 
 ## On output
 
-Only tidy and Prettier print the same bytes. That is the whole point of tidy, and it is checked: the test suite runs Prettier over a 12,000-file corpus and compares byte for byte. The places where tidy prints something else are listed in [Deviations](/docs/deviations/), each with a reason.
+tidy prints the same bytes as Prettier, and that's checked: tidy's oracle scripts run Prettier over a 12,000-file corpus and compare byte for byte. The places where tidy prints something else are listed in [Deviations](/docs/deviations/), each with a reason.
 
 "Close to Prettier" is a different claim. oxfmt aims at Prettier's style and differs in enough places that switching produces a diff. Biome and dprint do not aim at it at all.
 
-If you have no existing formatting to preserve, this does not matter and any of these will serve you. If you do, it is the only thing that matters.
+If you have no formatting to keep, any of these will do. If you do, compare this first.
 
 ## On languages
 
 tidy puts in one binary what Prettier needs four plugins for: XML, TOML, Dockerfiles and INI. Biome and oxfmt cover the JavaScript and style sheet core well, and little beyond it.
 
-That also sets the ceiling. Prettier's plugin ecosystem reaches Astro, Svelte, Java, PHP, Solidity and more. tidy has no plugin system and never will — it is a fixed set of languages.
+Prettier's plugins also reach Astro, Svelte, Java, PHP, Solidity and more. tidy has no plugin system and won't get one, so its languages are the ones in the binary.
 
 ## On linting
 
@@ -60,4 +64,4 @@ Checking every file in each corpus, all cores, on an M1 Max:
 
 Every corpus, one-thread numbers, and the method are in [Benchmarks](/docs/benchmarks/).
 
-Note that `bun fmt` and oxfmt are fast for JavaScript and much slower for markup: on HTML, oxfmt takes 237 ms where tidy takes 6.4 ms. The ranking depends on what you format.
+`bun fmt` and oxfmt are fast for JavaScript and much slower for markup: on HTML, oxfmt takes 237 ms where tidy takes 6.4 ms. The ranking depends on what you format.

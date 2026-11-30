@@ -1,8 +1,8 @@
 //! Formatters for each kind of tag.
 
 use super::embedded::{
-  embedded_options, format_embedded_js, format_type_via_formatter, is_js_ts_lang, is_quoted_object,
-  update_template_depth,
+  embedded_options, format_embedded_js, format_type_via_formatter, info_lang, is_js_ts_lang,
+  is_quoted_object, update_template_depth,
 };
 use super::normalize::{
   append_trailing_dot, capitalize_first, normalize_markdown_emphasis, normalize_type,
@@ -218,7 +218,7 @@ impl JsdocFormatter<'_> {
     let effective_width = self.wrap_width.saturating_sub(self.code_indent_width());
     self.content_lines.push([indent, lang_line].concat());
     if !inner_code.is_empty() {
-      let formatted = match is_js_ts_lang(strings::trim_unicode_whitespace(&lang_line[3..])) {
+      let formatted = match is_js_ts_lang(info_lang(&lang_line[3..])) {
         true => format_embedded_js(inner_code, effective_width, self.format_options),
         false => None,
       };

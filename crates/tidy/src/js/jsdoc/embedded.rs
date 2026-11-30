@@ -51,6 +51,11 @@ fn parse_and_build(path: &[u8], code: &[u8], options: &FormatOptions) -> Option<
 const TSX: &[u8] = b"dummy.tsx";
 const JSX: &[u8] = b"dummy.jsx";
 
+/// The language of a code block: the first word of its info string.
+pub(super) fn info_lang(info: &[u8]) -> &[u8] {
+  strings::split_unicode_whitespace(info).next().unwrap_or_default()
+}
+
 pub(super) fn is_js_ts_lang(lang: &[u8]) -> bool {
   [&b"js"[..], b"javascript", b"jsx", b"ts", b"typescript", b"tsx"]
     .iter()

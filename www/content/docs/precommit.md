@@ -63,19 +63,19 @@ $ hk install
 > would fight it: a step that is meant to see only part of the index would
 > format all of it.
 
-The `glob` list is what gives hk a file set per step, which is how it runs steps in parallel. Trim it to the languages your repository actually has.
+The `glob` list is what gives hk a file set per step, which is how it runs steps in parallel. Trim it to the languages your repository has.
 
 ## lint-staged
 
 ```json [package.json]
 {
   "lint-staged": {
-    "*": "tidy up"
+    "*": "tidy up --skip-unknown"
   }
 }
 ```
 
-`lint-staged` stages what the command rewrote, so nothing else is needed. The `*` pattern is safe: tidy leaves alone any file whose name it does not recognise.
+`lint-staged` stages what the command rewrote, so nothing else is needed. The `*` pattern needs `--skip-unknown`: without it, a staged file whose language tidy can't tell, such as `notes.txt`, makes it exit 2 and stops the commit.
 
 If tidy is the only thing in your `lint-staged` config, `tidy up --staged` does the same job with nothing installed.
 
@@ -93,12 +93,12 @@ repos:
     hooks:
       - id: tidy
         name: tidy
-        entry: tidy up
+        entry: tidy up --skip-unknown
         language: system
         pass_filenames: true
 ```
 
-`language: system` uses the `tidy` already on the machine, so everyone needs it installed. Until there are prebuilt binaries, that means a cargo build on each developer's machine.
+`language: system` uses the `tidy` already on the machine, so everyone needs it installed. See [Install](/docs/install/).
 
 ## Check instead of write
 
@@ -117,4 +117,4 @@ fi
 
 ## Do not drop CI
 
-A pre-commit hook is a convenience, not a guarantee: `git commit --no-verify` skips it, and so does any commit made outside the working copy. Keep the [CI check](/docs/ci/) as the thing that actually holds the line.
+A pre-commit hook is easy to skip: `git commit --no-verify` does, and so does any commit made outside the working copy. Keep the [CI check](/docs/ci/) as the one that counts.

@@ -5,17 +5,17 @@ group: About
 order: 2
 ---
 
-Prettier is the style most JavaScript projects already use. The problem is not the style. The problem is what it costs to apply it.
+Most JavaScript projects already use Prettier's style, and the style is fine. What hurts is the time it takes to apply it.
 
 ## The cost of Prettier
 
-Prettier runs on Node. Every file is read into a JavaScript string, parsed into a JavaScript tree, printed through a JavaScript document printer, and written back. On a 12,000-file repository that is about 18 seconds with every core busy. In CI it is a job. On save it is long enough to notice.
+Prettier runs on Node. Every file is read into a JavaScript string, parsed into a JavaScript tree, printed through a JavaScript document printer, and written back. On a 12,000-file repository, that's about 18 seconds with every core busy: a CI job of its own, and a pause you notice on save.
 
-That cost is not a flaw in Prettier's design. It is what a formatter written in JavaScript costs.
+Prettier's design is fine. This is what any formatter written in JavaScript costs.
 
 ## The usual trade
 
-The fast formatters ask you to change style. Biome, dprint and oxfmt each print something close to Prettier, and each differs in places. Close is the hard part: a formatter that prints _almost_ Prettier gives you a diff across every file the first time you run it, and an argument about each hunk.
+The fast formatters ask you to change style. Biome, dprint and oxfmt each print something close to Prettier, and each differs in places. A formatter that prints _almost_ Prettier's output gives you a diff across every file the first time you run it, and an argument about each hunk.
 
 For a new project that is a fine trade. For a repository with history, open branches and a team, it is a migration.
 
@@ -23,7 +23,7 @@ For a new project that is a fine trade. For a repository with history, open bran
 
 tidy keeps the style and replaces the engine. The same input gives the same bytes, so adopting it is a no-op diff: run `tidy up .` on a formatted repository and nothing changes.
 
-The trade is scope. tidy has no plugin system, so the languages it formats are the ones compiled into the binary. If you need a formatter for a language it does not know, tidy cannot be extended to cover it.
+What tidy gives up is scope. It has no plugin system, so the languages it formats are the ones compiled into the binary, and it can't be extended to cover one it doesn't know.
 
 ## Use tidy when
 
@@ -41,4 +41,4 @@ The trade is scope. tidy has no plugin system, so the languages it formats are t
 
 ## On being a port
 
-tidy is not a reimplementation from the spec. It ports Prettier's document printer and each of its language printers, mostly through Bun's Rust ports, and checks the result against Prettier on every change. That is why the output matches, and it is why tidy tracks a specific Prettier version rather than "Prettier style" in general. See [Technical details](/docs/technical-details/) and [Credits](/docs/credits/).
+tidy ports Prettier's document printer and each of its language printers, mostly through Bun's Rust ports, and checks the result against Prettier. That's why the output matches, and why tidy tracks a specific Prettier version rather than "Prettier style" in general. See [Technical details](/docs/technical-details/) and [Credits](/docs/credits/).

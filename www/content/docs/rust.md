@@ -29,7 +29,7 @@ pub fn format(
 ) -> Result<String, Error>
 ```
 
-`path` is optional, and only decides details a name settles — whether a `.hbs` file is HTML, for instance. `Language::file` returns `None` for a name tidy does not format.
+`path` is optional. It only decides details a name settles, such as whether a `.hbs` file is HTML. `Language::file` returns `None` for a name tidy does not format.
 
 ## Formatter
 
@@ -143,8 +143,8 @@ tidy = { version = "2", default-features = false }
 
 ## The command
 
-The same crate builds the `tidy` binary, with the default `cli` feature:
+The same crate builds the `tidy` binary, behind its `cli` feature:
 
 ```sh
-$ cargo install --git https://github.com/lukeed/tidy tidy
+$ cargo install --git https://github.com/lukeed/tidy tidy --features cli
 ```

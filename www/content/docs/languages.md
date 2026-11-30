@@ -40,12 +40,13 @@ Walking a folder, tidy picks up:
 | TOML                   | `.toml`                                                                                                            |
 | GraphQL                | `.graphql`, `.gql`, `.graphqls`                                                                                    |
 | Markdown               | `.md`, `.markdown`                                                                                                 |
+| MJML                   | `.mjml`                                                                                                            |
 | Dockerfile             | `Dockerfile`, `Containerfile`, `Dockerfile.dev`, `.dockerfile`                                                     |
 | INI                    | `.ini`, `.cfg`, `.editorconfig`, `.npmrc`, `.gitconfig`, `.gitmodules`, and the rest `prettier-plugin-ini` formats |
-| C#                     | `.cs`, but not the generated files CSharpier skips: `.g.cs`, `.designer.cs`, `.generated.cs`                     |
+| C#                     | `.cs`, but not the generated files CSharpier skips: `.g.cs`, `.designer.cs`, `.generated.cs`                       |
 | XML                    | `.xml`, `.svg`, `.plist`, `.csproj`, `pom.xml`, and the rest `@prettier/plugin-xml` formats                        |
 
-A file whose name tidy does not recognise is skipped. It is never an error to point tidy at a folder of mixed content.
+A file whose name tidy doesn't recognise is skipped, so pointing tidy at a folder of mixed content is never an error.
 
 To format something whose name does not say what it is, name the language:
 
@@ -60,7 +61,9 @@ $ cat config | tidy up --stdin --lang ini
 
 `css`, `scss`, `less`, `html`, `vue`, `mjml`, `hbs`, `tempura`, `js`, `jsx`, `ts`, `tsx`, `json`, `jsonc`, `json5`, `yaml`, `toml`, `md`, `graphql`, `dockerfile`, `ini`, `gitconfig`, `cs`.
 
-Their longer forms work too, such as `javascript`, `typescript`, `yml`, `handlebars`, `markdown` and `csharp`. `tempura` is Handlebars in tempura's dialect, which tidy otherwise tells from the template. So does a file extension, such as `xml`, `svg` or `mts`: tidy takes the language a file with that extension would get.
+Other names work too, such as `javascript`, `typescript`, `yml`, `handlebars`, `markdown` and `csharp`. So does a file extension, such as `xml`, `svg` or `mts`: tidy takes the language a file with that extension would get.
+
+`tempura` is Handlebars in tempura's dialect, which tidy otherwise tells from the template.
 
 ## Dialects within a language
 

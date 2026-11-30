@@ -20,19 +20,18 @@ That gives four groups:
 
 ## Why not more
 
-Prettier's [option philosophy](https://prettier.io/docs/option-philosophy) argues that a formatter with many options is a formatter you argue about. tidy inherits that argument, plus one of its own: every option is a branch in the printer, and every branch is a place where tidy and Prettier can drift apart. The test suite compares tidy against Prettier over a corpus; an option Prettier does not have is an output no test can check.
+Prettier's [option philosophy](https://prettier.io/docs/option-philosophy) argues that a formatter with many options is a formatter you argue about. tidy inherits that argument, plus one of its own: every option is a branch in the printer, and every branch is a place where tidy and Prettier can drift apart. tidy is checked against Prettier over a corpus, and an option Prettier doesn't have is an output that check can't cover.
 
 So tidy will not grow an option for a style Prettier does not support, unless the option only keeps what the source already has and is off by default. If you want that style, the place to ask is Prettier.
 
 ## Defaults
 
-Every default is Prettier's default, with two exceptions, both visible and both reversible:
+Every default is Prettier's default but one: **JSDoc comments are formatted**, as `prettier-plugin-jsdoc` does. Turn it off with `"js": { "jsdoc": false }`.
 
-- **JSDoc comments are formatted**, as `prettier-plugin-jsdoc` does. Turn it off with `"js": { "jsdoc": false }`.
-- **Imports are not sorted.** Turn it on with `js.sortImports`. See [Options](/docs/options/#sorting-imports).
+Imports are not sorted, as in Prettier. Turn that on with `js.sortImports`; see [Options](/docs/options/#sorting-imports).
 
 Anything else that differs from Prettier's output is a bug or a listed [deviation](/docs/deviations/), not a default.
 
 ## On `--width`
 
-The width is 80, and 120 for Dockerfiles, because those are Prettier's and dprint's. It is not a hard limit: it is the width the printer tries to fit lines into. Long strings, long identifiers and some comments will exceed it, exactly as they do in Prettier.
+The width is 80, and 120 for Dockerfiles, because those are Prettier's and dprint's. It's the width the printer tries to fit lines into, not a hard limit. Long strings, long identifiers and some comments will exceed it, exactly as they do in Prettier.

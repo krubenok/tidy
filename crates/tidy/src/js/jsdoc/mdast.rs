@@ -68,7 +68,7 @@ pub(super) struct Node {
   pub(super) end: u32,
   /// `value`, `url`, or a reference's `label`.
   pub(super) value: Str,
-  /// `lang`, or `title`.
+  /// A code block's info string as written, or `title`.
   pub(super) second: Str,
   /// `alt`, or a definition's `label`.
   pub(super) third: Str,
@@ -307,12 +307,14 @@ impl Builder<'_> {
       }
       Tag::CodeBlock(kind) => {
         self.block(range.start);
+        let start = range.start;
         let id = self.open(Kind::Code, range);
-        if let CodeBlockKind::Fenced(info) = kind
-          && let Some(lang) = info.split_whitespace().next()
+        if let CodeBlockKind::Fenced(_) = kind
+          && let info = fence_info(&self.text[start..])
+          && !info.is_empty()
         {
-          let lang = self.tree.keep(lang.as_bytes());
-          self.tree.node(id).second = lang;
+          let info = self.tree.keep(info.as_bytes());
+          self.tree.node(id).second = info;
         }
       }
       Tag::HtmlBlock => {
@@ -465,4 +467,11 @@ fn label_of(definition: &str) -> &str {
     }
   }
   rest
+}
+
+/// The info string of the fenced code block that `block` starts with, as written.
+fn fence_info(block: &str) -> &str {
+  let line = block.lines().next().unwrap_or_default().trim_start();
+  let marker = line.chars().next().unwrap_or('`');
+  line.trim_start_matches(marker).trim()
 }

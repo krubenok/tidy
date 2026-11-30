@@ -64,11 +64,11 @@ A key at the top level applies to every language that has it. A key inside a lan
 {
   "width": 100,
   "quote": "single",
-  "markdown": { "width": 80 }
+  "markdown": { "width": 80, "wrap": "always" }
 }
 ```
 
-Everything is formatted at 100 columns with single quotes; Markdown is wrapped against 80.
+Everything is formatted at 100 columns with single quotes; Markdown prose wraps at 80. Without `"wrap": "always"`, Markdown keeps its prose lines as written, as Prettier's `proseWrap` does by default.
 
 The sections are `html`, `vue`, `handlebars`, `css`, `json`, `yaml`, `toml`, `xml`, `markdown`, `dockerfile`, `ini`, `graphql` and `js`. `css` covers SCSS and Less; `json` covers JSONC and JSON5; `js` covers TypeScript and JSX. See [Options](/docs/options/) for what each accepts.
 
@@ -78,7 +78,7 @@ From weakest to strongest:
 
 1. tidy's defaults, which are Prettier's.
 2. `.editorconfig`, for the properties it maps. See [EditorConfig](/docs/editorconfig/).
-3. The nearest `tidy.json`, `tidy.jsonc` or `tidy.toml` — first its shared keys, then its language section.
+3. The nearest `tidy.json`, `tidy.jsonc` or `tidy.toml`: first its shared keys, then its language section.
 4. Options given on the command line.
 
 ```sh
@@ -103,4 +103,4 @@ A config that does not parse, or that sets a key tidy does not know, stops the r
 tidy: tidy.json: unknown option `js.printWidth`
 ```
 
-That is deliberate: a typo in a config is a silent change in output otherwise. The option you want there is `width`, under `js` or at the top level — see [Options](/docs/options/) for the mapping from Prettier's names.
+That's on purpose, since otherwise a typo in a config would quietly change the output. The option you want there is `width`, under `js` or at the top level. See [Options](/docs/options/) for the mapping from Prettier's names.

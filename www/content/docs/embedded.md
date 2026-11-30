@@ -18,9 +18,11 @@ A `<style>` block in an HTML file is CSS. A fenced block in Markdown is whatever
 
 In Markdown, a fenced block whose language tidy knows is formatted; one it does not know is left exactly as written. So a ` ```rust ` block is untouched, and a ` ```json ` block is formatted.
 
+<!-- prettier-ignore -->
 ````md
 ```json
-{ "a": 1 }
+{"a":1,
+  "b":   [1,2]}
 ```
 ````
 
@@ -28,7 +30,7 @@ becomes
 
 ````md
 ```json
-{ "a": 1 }
+{ "a": 1, "b": [1, 2] }
 ```
 ````
 
@@ -52,7 +54,7 @@ const query = gql`
 
 The rules are Prettier's: the tag name, or a `/* HTML */` style comment before the literal. An untagged template is a string, and tidy leaves it alone.
 
-An expression inside the embedded code — `${...}` — is a hole the other language's parser cannot see. tidy formats around it the way Prettier does, and where that is not possible it leaves the literal as written.
+An expression inside the embedded code, `${...}`, is a hole the other language's parser can't see. tidy formats around it the way Prettier does, and where that is not possible it leaves the literal as written.
 
 ## Width and indent
 
@@ -82,7 +84,7 @@ It can be set per language, so Markdown keeps its blocks as written while HTML s
 
 ## Benchmarks and embedded code
 
-The [benchmark](/docs/benchmarks/) numbers on this site exclude embedded code, so that every tool does the same amount of work — not all of them format it. With embedded code on, tidy takes 286 ms over the same corpus where Prettier takes 30.9 s.
+The [benchmark](/docs/benchmarks/) numbers on this site exclude embedded code, so that every tool does the same amount of work, since not all of them format it. With embedded code on, tidy takes 286 ms over the same corpus where Prettier takes 30.9 s.
 
 ## Per-language options still apply
 

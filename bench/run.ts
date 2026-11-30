@@ -395,7 +395,7 @@ let embeds = [
 let versions: Record<string, string> = {
   tidy: "tidy at the commit above",
   bun: `bun fmt ${await version(["bun", "--version"])}`,
-  dprint: `dprint plugins: ${(await crates("bench/dprint/Cargo.lock", ["markup_fmt", "malva", "dprint-plugin-json", "pretty_yaml", "dprint-plugin-toml", "dprint-plugin-dockerfile", "dprint-plugin-markdown"])).join(", ")}`,
+  dprint: `dprint plugins: ${(await crates("bench/dprint/Cargo.lock", ["markup_fmt", "malva", "dprint-plugin-json", "pretty_yaml", "dprint-plugin-toml", "dprint-plugin-dockerfile", "dprint-plugin-markdown", "pretty_graphql"])).join(", ")}`,
   oxc: (await crates("bench/css/Cargo.lock", ["oxc_formatter_css"]))[0],
   lightningcss: (await crates("bench/css/Cargo.lock", ["lightningcss"]))[0],
   oxfmt: `oxfmt ${await version([join(root, "node_modules/.bin/oxfmt"), "--version"])}`,

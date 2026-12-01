@@ -297,12 +297,12 @@ impl Parser<'_> {
         if can_start_member(kind) {
           let save = self.term;
           self.term |= term::IS_POSSIBLE_MEMBER_START_OR_STOP;
-          let before = self.pos;
+          let before = self.pos();
           match self.parse_member_declaration(keyword_kind)? {
             Some(member) => self.push(member),
             None => {
               self.error("Invalid token in a member declaration")?;
-              if self.pos == before {
+              if self.pos() == before {
                 self.eat();
               }
             }

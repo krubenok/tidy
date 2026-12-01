@@ -482,7 +482,7 @@ impl Parser<'_> {
     let open = self.expect(K::OpenBraceToken)?;
     let mark = self.mark();
     while self.kind() != K::CloseBraceToken {
-      let before = self.pos;
+      let before = self.pos();
       if self.kind() == K::CaseKeyword {
         self.error("'case' is not valid in a switch expression arm")?;
         self.eat();
@@ -500,7 +500,7 @@ impl Parser<'_> {
         self.expect(K::EqualsGreaterThanToken)?
       };
       let expression = self.parse_expression_core()?;
-      if self.pos == before && self.kind() != K::CommaToken {
+      if self.pos() == before && self.kind() != K::CommaToken {
         break;
       }
       let arm = self.node(K::SwitchExpressionArm, &[pattern, when, arrow, expression]);

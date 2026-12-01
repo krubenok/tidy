@@ -256,7 +256,7 @@ impl Parser<'_> {
     let mut seen = Parts::None;
     let mut type_only = false;
     loop {
-      let before = self.pos;
+      let before = self.pos();
       let kind = self.kind();
       if kind == K::OpenBracketToken
         && self.is_possible_global_attribute_declaration()
@@ -325,7 +325,7 @@ impl Parser<'_> {
           }
         }
       }
-      if self.pos == before {
+      if self.pos() == before {
         self.error("Unexpected token")?;
         self.eat();
       }
@@ -660,7 +660,7 @@ impl Parser<'_> {
             break 'again;
           }
           if self.kind() == K::CommaToken || is_possible(self) {
-            let before = self.pos;
+            let before = self.pos();
             let comma = self.expect(K::CommaToken)?;
             self.push(comma);
             if allow_trailing {
@@ -673,7 +673,7 @@ impl Parser<'_> {
             }
             let element = parse(self)?;
             self.push(element);
-            if self.pos == before {
+            if self.pos() == before {
               break 'again;
             }
             continue;

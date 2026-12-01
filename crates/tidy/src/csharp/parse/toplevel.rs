@@ -226,11 +226,11 @@ impl Parser<'_> {
   fn try_local_declaration(&mut self, attributes: Elem, kind: K) -> PResult<Option<Elem>> {
     let in_async = self.in_async;
     self.in_async = true;
-    let before = self.pos;
+    let before = self.pos();
     let statement = self.parse_local_declaration_statement(attributes);
     self.in_async = in_async;
     let statement = statement?;
-    if self.kind_of(statement) == kind && self.pos > before {
+    if self.kind_of(statement) == kind && self.pos() > before {
       return Ok(Some(self.global_statement(statement)));
     }
     Ok(None)

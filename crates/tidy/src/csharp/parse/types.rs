@@ -169,7 +169,7 @@ impl Parser<'_> {
   /// Moves past the current token without adding it to the tree: for scans, which go back.
   pub(super) fn skip(&mut self) {
     if self.kind() != K::EndOfFileToken {
-      self.pos += 1;
+      self.seek(self.pos() + 1);
     }
   }
 
@@ -567,7 +567,7 @@ impl Parser<'_> {
       return (ScanTypeFlags::NotType, K::None);
     }
     loop {
-      let before = self.pos;
+      let before = self.pos();
       match self.kind() {
         K::QuestionToken if !matches!(last, K::QuestionToken | K::AsteriskToken) => {
           last = K::QuestionToken;
@@ -608,7 +608,7 @@ impl Parser<'_> {
         }
         _ => break,
       }
-      if self.pos == before {
+      if self.pos() == before {
         break;
       }
     }
@@ -888,7 +888,7 @@ impl Parser<'_> {
     let mark = self.mark();
     let mut count = 0;
     while self.kind() != K::CloseBracketToken {
-      let before = self.pos;
+      let before = self.pos();
       if self.kind() == K::CommaToken {
         saw_omitted = true;
         let omitted = self.zero_width_token(K::OmittedArraySizeExpressionToken);
@@ -913,7 +913,7 @@ impl Parser<'_> {
         }
         break;
       }
-      if self.pos == before {
+      if self.pos() == before {
         break;
       }
     }

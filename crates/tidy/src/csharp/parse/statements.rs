@@ -479,19 +479,19 @@ impl Parser<'_> {
       while !matches!(self.kind(), K::CloseBraceToken | K::EndOfFileToken)
         && !(stop_on_switch_sections && self.is_possible_switch_section())
       {
-        let before = self.pos;
+        let before = self.pos();
         if self.is_possible_statement() {
           let statement = self.parse_possibly_attributed_statement()?;
           if !statement.is_absent() {
             self.push(statement);
-            if self.pos == before {
+            if self.pos() == before {
               break;
             }
             continue;
           }
         }
         self.error("Invalid expression term")?;
-        if self.pos == before {
+        if self.pos() == before {
           self.eat();
         }
       }

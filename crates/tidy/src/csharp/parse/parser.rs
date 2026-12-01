@@ -48,7 +48,11 @@ const MAX_DEPTH: u32 = 1500;
 
 pub(super) struct Parser<'a> {
   pub(super) tokens: &'a [Lexed],
-  pub(super) pos: usize,
+  /// The current token, which only `seek` moves.
+  pos: usize,
+  /// The kind and the contextual kind of the current token, kept by `seek`.
+  cur_kind: K,
+  cur_contextual: K,
   pub(super) tree: &'a mut Tree,
   /// The elements of the lists being built, as a stack.
   pub(super) scratch: Vec<Elem>,
@@ -93,6 +97,8 @@ impl<'a> Parser<'a> {
     Parser {
       tokens,
       pos: 0,
+      cur_kind: tokens[0].kind,
+      cur_contextual: tokens[0].contextual,
       tree,
       scratch,
       speculating: 0,
@@ -116,16 +122,29 @@ impl<'a> Parser<'a> {
     &self.tokens[self.pos]
   }
 
+  /// Where the current token is.
+  #[inline]
+  pub(super) fn pos(&self) -> usize {
+    self.pos
+  }
+
+  /// Makes the token at `pos` the current one.
+  #[inline]
+  pub(super) fn seek(&mut self, pos: usize) {
+    let token = &self.tokens[pos];
+    (self.pos, self.cur_kind, self.cur_contextual) = (pos, token.kind, token.contextual);
+  }
+
   /// The current token's kind: Roslyn's `CurrentToken.Kind`.
   #[inline]
   pub(super) fn kind(&self) -> K {
-    self.tokens[self.pos].kind
+    self.cur_kind
   }
 
   /// The current token's contextual kind: Roslyn's `CurrentToken.ContextualKind`.
   #[inline]
   pub(super) fn ckind(&self) -> K {
-    self.tokens[self.pos].contextual
+    self.cur_contextual
   }
 
   /// Roslyn's `PeekToken(n)`: never past the end of the file.
@@ -160,8 +179,8 @@ impl<'a> Parser<'a> {
   }
 
   fn advance(&mut self) {
-    if self.tokens[self.pos].kind != K::EndOfFileToken {
-      self.pos += 1;
+    if self.cur_kind != K::EndOfFileToken {
+      self.seek(self.pos + 1);
     }
   }
 
@@ -334,7 +353,7 @@ impl<'a> Parser<'a> {
 
   /// Goes back to a checkpoint.
   pub(super) fn rewind(&mut self, point: &Reset) {
-    self.pos = point.pos;
+    self.seek(point.pos);
     self.tree.truncate(point.tree);
     self.scratch.truncate(point.scratch);
     self.term = point.term;

@@ -299,10 +299,10 @@ impl Parser<'_> {
         let mut separator = K::None;
         if p.kind() == K::IdentifierToken {
           while p.kind() != K::OperatorKeyword {
-            let before = p.pos;
+            let before = p.pos();
             let point = p.checkpoint();
             p.scan_named_type_part();
-            if p.is_dot_or_colon_colon() || (p.pos > before && p.kind() != K::OpenParenToken) {
+            if p.is_dot_or_colon_colon() || (p.pos() > before && p.kind() != K::OpenParenToken) {
               explicit_name = true;
               if p.is_dot_or_colon_colon() {
                 separator = p.kind();
@@ -378,9 +378,9 @@ impl Parser<'_> {
         if p.kind() == K::OperatorKeyword {
           return false;
         }
-        let before = p.pos;
+        let before = p.pos();
         p.scan_named_type_part();
-        p.is_dot_or_colon_colon() || (p.pos > before && p.kind() != K::OpenParenToken)
+        p.is_dot_or_colon_colon() || (p.pos() > before && p.kind() != K::OpenParenToken)
       });
       if !part {
         if self.kind_of(separator) == K::ColonColonToken {
@@ -388,9 +388,9 @@ impl Parser<'_> {
         }
         break;
       }
-      let before = self.pos;
+      let before = self.pos();
       self.accumulate_explicit_interface_name(&mut name, &mut separator)?;
-      if self.pos == before {
+      if self.pos() == before {
         break;
       }
     }
@@ -524,7 +524,7 @@ impl Parser<'_> {
     let first = *self.cur();
     let last = *self.peek(count - 1);
     for _ in 0..count {
-      self.pos += 1;
+      self.seek(self.pos() + 1);
     }
     let token = Lexed {
       kind,
@@ -1439,9 +1439,9 @@ impl Parser<'_> {
         type_parameters = self.parse_type_parameter_list()?;
         break;
       }
-      let before = self.pos;
+      let before = self.pos();
       self.accumulate_explicit_interface_name(&mut name, &mut separator)?;
-      if self.pos == before {
+      if self.pos() == before {
         break;
       }
     }
@@ -1527,9 +1527,9 @@ impl Parser<'_> {
         }
         break;
       }
-      let before = self.pos;
+      let before = self.pos();
       self.accumulate_explicit_interface_name(&mut name, &mut separator)?;
-      if self.pos == before {
+      if self.pos() == before {
         break;
       }
     }

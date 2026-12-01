@@ -418,7 +418,7 @@ impl Parser<'_> {
   pub(super) fn eat_dot_dot(&mut self) -> PResult<Elem> {
     let first = *self.cur();
     let second = *self.peek(1);
-    self.pos += 2;
+    self.seek(self.pos() + 2);
     let token = Lexed {
       kind: K::DotDotToken,
       contextual: K::DotDotToken,
@@ -2282,7 +2282,7 @@ impl Parser<'_> {
   /// Roslyn's `ParseInterpolatedStringToken`: the parts the lexer read, from the start of the string to its end.
   fn parse_interpolated_string(&mut self) -> PResult<Elem> {
     let token = *self.cur();
-    let after = self.pos + 1;
+    let after = self.pos() + 1;
     let mut at = token.parts as usize;
     let start = self.tokens[at];
     let start = self.add_token(start, start.kind);
@@ -2298,10 +2298,10 @@ impl Parser<'_> {
           at += 1;
         }
         K::OpenBraceToken => {
-          self.pos = at;
+          self.seek(at);
           let interpolation = self.parse_interpolation()?;
           self.push(interpolation);
-          at = self.pos;
+          at = self.pos();
         }
         _ => break,
       }
@@ -2309,7 +2309,7 @@ impl Parser<'_> {
     let contents = self.list(mark);
     let end = self.tokens[at];
     let end = self.add_token(end, end.kind);
-    self.pos = after;
+    self.seek(after);
     Ok(self.node(K::InterpolatedStringExpression, &[start, contents, end]))
   }
 
@@ -2332,27 +2332,27 @@ impl Parser<'_> {
       if self.kind() != K::EndOfFileToken {
         self.error("Unexpected token")?;
         while self.kind() != K::EndOfFileToken {
-          self.pos += 1;
+          self.seek(self.pos() + 1);
         }
       }
       Ok((open, expression, alignment))
     })();
     (self.term, self.in_query, self.force_conditional_access) = saved;
     let (open, expression, alignment) = result?;
-    let end = self.tokens[self.pos];
-    self.pos += 1;
-    let mut next = self.tokens[self.pos];
+    let end = self.tokens[self.pos()];
+    self.seek(self.pos() + 1);
+    let mut next = self.tokens[self.pos()];
     let format = if next.kind == K::ColonToken {
       next.leading = end.leading;
       next.trailing = end.trailing;
       next.end = end.trailing;
       next.flags = end.flags & crate::csharp::syntax::token_flags::LEADING_NON_WS;
       let colon = self.add_token(next, K::ColonToken);
-      self.pos += 1;
-      let text = self.tokens[self.pos];
+      self.seek(self.pos() + 1);
+      let text = self.tokens[self.pos()];
       let text = self.add_token(text, text.kind);
-      self.pos += 1;
-      next = self.tokens[self.pos];
+      self.seek(self.pos() + 1);
+      next = self.tokens[self.pos()];
       self.node(K::InterpolationFormatClause, &[colon, text])
     } else {
       next.leading = end.leading;
@@ -2362,7 +2362,7 @@ impl Parser<'_> {
       Elem::ABSENT
     };
     let close = self.add_token(next, K::CloseBraceToken);
-    self.pos += 1;
+    self.seek(self.pos() + 1);
     Ok(self.node(K::Interpolation, &[open, expression, alignment, format, close]))
   }
 

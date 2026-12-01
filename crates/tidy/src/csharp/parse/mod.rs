@@ -6,16 +6,20 @@
 //! appends the directives' structures after the text's tokens. Where Roslyn reports an error, the parse fails,
 //! but in a speculative parse, which fails only if what it parsed is kept.
 
+mod creation;
 mod decls;
 mod directive;
 mod expressions;
 mod facts;
+mod interpolation;
+mod lambdas;
 mod lexer;
 mod literals;
 mod member_parts;
 mod members;
 mod parser;
 mod patterns;
+mod queries;
 mod statements;
 mod toplevel;
 mod types;

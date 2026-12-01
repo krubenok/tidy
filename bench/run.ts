@@ -2,10 +2,10 @@
 // files of a corpus with embedded code left alone. Where a corpus has code of other languages in its files, the tools
 // that can also format it run again with it formatted. Each corpus only has the files that Prettier parses.
 // Each set runs in both orders; Prettier runs fewer times, since it is two orders of magnitude slower. The TOML corpus
-// only has the files that taplo parses, the C# corpus the ones that Roslyn parses, but generated files, the Dockerfile corpus the ones that prettier-plugin-sh parses, and the INI
-// corpus the ones that prettier-plugin-ini parses, with the hidden files that hold INI, such as `.editorconfig`. The
-// GraphQL corpus is target/corpus/graphql, which `mise run corpus:graphql` builds: GitLab's queries and five public
-// schemas.
+// only has the files that taplo parses, the C# corpus the ones that Roslyn parses, without generated files, the
+// Dockerfile corpus the ones that prettier-plugin-sh parses, and the INI corpus the ones that prettier-plugin-ini
+// parses, with the hidden files that hold INI, such as `.editorconfig`. The GraphQL corpus is target/corpus/graphql,
+// which `mise run corpus:graphql` builds: GitLab's queries and five public schemas.
 //
 // The incumbents, where they format a language:
 // - Prettier 3.9.9, with @prettier/plugin-xml for XML;
@@ -25,8 +25,8 @@
 //   only fixes whitespace, and keeps line breaks where they are;
 // - a naive formatter on @lukeed/html, as a floor for HTML in JavaScript.
 //
-// "all" is every corpus but C# in one tree, and "all-but-xml" leaves out XML, which bun fmt doesn't format. Prettier skips
-// the TOML files in both, and there is no Prettier row for TOML.
+// "all" is every corpus but C# in one tree, and "all-but-xml" leaves out XML, which bun fmt doesn't format. Prettier
+// skips the TOML files in both, and there is no Prettier row for TOML.
 //
 // Each corpus's results go to bench/results/format/<corpus>.md.
 //
@@ -71,7 +71,10 @@ let dockerfile = (name: string) =>
     !/\.(json|md|ya?ml|toml|txt|sh|go)$/i.test(name)) ||
   /\.(dockerfile|containerfile)$/i.test(name);
 
-/** The names of C# files, as tidy finds them: not the generated ones, as CSharpier. */
+/**
+ * The names of C# files, as tidy finds them: not the generated ones, as
+ * CSharpier.
+ */
 let csharp = (name: string) =>
   !/^TemporaryGeneratedFile_|\.(designer|generated|g|g\.i)\.cs$/i.test(name);
 

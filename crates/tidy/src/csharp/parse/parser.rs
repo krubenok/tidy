@@ -361,7 +361,14 @@ impl<'a> Parser<'a> {
     let id = tree.nodes.len() as u32;
     let first_slot = tree.slots.len() as u32;
     let (mut first_token, mut end_token) = (NONE, 0);
-    tree.slots.extend_from_slice(slots);
+    match *slots {
+      [a] => tree.slots.extend_from_slice(&[a]),
+      [a, b] => tree.slots.extend_from_slice(&[a, b]),
+      [a, b, c] => tree.slots.extend_from_slice(&[a, b, c]),
+      [a, b, c, d] => tree.slots.extend_from_slice(&[a, b, c, d]),
+      [a, b, c, d, e] => tree.slots.extend_from_slice(&[a, b, c, d, e]),
+      _ => tree.slots.extend_from_slice(slots),
+    }
     for &slot in slots {
       let (start, end) = if let Some(token) = slot.as_token() {
         tree.tokens[token as usize].parent = id;

@@ -128,7 +128,7 @@ impl<'a> Context<'a> {
       out,
       line_ending: bump.alloc_str(line_ending),
       state: State::default(),
-      ignores: text.contains("csharpier-ignore"),
+      ignores: crate::strings::index_of(text.as_bytes(), b"csharpier-ignore").is_some(),
       next_id: 0,
       #[cfg(tidy_bench)]
       group_numbers: FxHashMap::default(),

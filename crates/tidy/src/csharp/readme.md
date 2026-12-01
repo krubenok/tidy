@@ -21,11 +21,16 @@ text ─ parse::parse ─→ syntax::Tree ─ print::print ─→ doc::Stream �
   - `dump.rs` writes and reads a text form of trees, which the Roslyn oracle writes too.
 - `parse/`: the parser, which builds the tree Roslyn builds.
 - `print/`: CSharpier's `SyntaxPrinter`, which writes the doc of each node into a `doc::Stream` as it goes.
-- `doc.rs`: CSharpier's docs, as a flat stream of ops, and its `DocPrinter`, `DocFitter`, `PropagateBreaks` and
-  `DocSerializer`. CSharpier's printer is not Prettier's, so this is not `crate::doc`. A container is an op with the
-  number of ops of its contents, which follow it; concats are gone, and texts next to each other are one run,
-  measured once. `DocPrinter` and `DocFitter` walk ranges of ops, which prints the same as CSharpier's walk of the
-  tree.
+- `doc/`: CSharpier's docs, as a flat stream of ops. CSharpier's printer is not Prettier's, so this is not
+  `crate::doc`. A container is an op with the number of ops of its contents, which follow it; concats are gone, and
+  texts next to each other are one run, measured once. `DocPrinter` and `DocFitter` walk ranges of ops, which prints
+  the same as CSharpier's walk of the tree.
+  - `mod.rs`: the docs and the ops.
+  - `stream.rs`: the stream the printers write, and what it keeps track of as they do.
+  - `propagate.rs`: `PropagateBreaks`.
+  - `print.rs`: `DocPrinter` and `DocFitter`.
+  - `serialize.rs`: `DocSerializer`, for the oracle.
+  - `width.rs` and `dotnet.rs`: widths as CSharpier measures them, and .NET's string functions.
 - `preprocessor.rs`: CSharpier's `PreprocessorSymbols`. After formatting, CSharpier parses its output again with each
   set of symbols that turns on a branch of an `#if`, and prints it again, so the code of every branch is formatted.
 - `mod.rs`: options, and the whole run, CSharpier's `CSharpFormatter.FormatAsync`.

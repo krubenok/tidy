@@ -141,6 +141,7 @@ impl Tree {
 
   // ───────────────────────────── building ─────────────────────────────
 
+  #[cfg(any(test, tidy_bench))]
   /// Adds trivia, returning its index.
   pub(crate) fn add_trivia(
     &mut self,
@@ -323,24 +324,10 @@ pub enum Child<'t> {
 }
 
 impl<'t> Child<'t> {
-  pub fn kind(self) -> SyntaxKind {
-    match self {
-      Child::Node(node) => node.kind(),
-      Child::Token(token) => token.kind(),
-    }
-  }
-
   pub fn as_node(self) -> Option<Node<'t>> {
     match self {
       Child::Node(node) => Some(node),
       Child::Token(_) => None,
-    }
-  }
-
-  pub fn as_token(self) -> Option<Token<'t>> {
-    match self {
-      Child::Token(token) => Some(token),
-      Child::Node(_) => None,
     }
   }
 }
@@ -348,10 +335,6 @@ impl<'t> Child<'t> {
 impl<'t> Node<'t> {
   fn data(self) -> &'t NodeData {
     &self.tree.nodes[self.id as usize]
-  }
-
-  pub fn tree(self) -> &'t Tree {
-    self.tree
   }
 
   pub fn kind(self) -> SyntaxKind {
@@ -368,14 +351,10 @@ impl<'t> Node<'t> {
     self.flags() & flags::IS_ACTIVE != 0
   }
 
+  #[cfg(test)]
   /// Roslyn's `BranchTaken` of a branching directive.
   pub fn branch_taken(self) -> bool {
     self.flags() & flags::BRANCH_TAKEN != 0
-  }
-
-  /// Roslyn's `ConditionValue` of a conditional directive.
-  pub fn condition_value(self) -> bool {
-    self.flags() & flags::CONDITION_VALUE != 0
   }
 
   /// The node that has it, or `None` for the root and the structure of a directive.
@@ -393,6 +372,7 @@ impl<'t> Node<'t> {
     self.ancestors().find(|it| test(*it))
   }
 
+  #[cfg(any(test, tidy_bench))]
   pub fn slot_count(self) -> usize {
     self.data().slot_count as usize
   }
@@ -405,6 +385,7 @@ impl<'t> Node<'t> {
     self.tree.slots[data.first_slot as usize + index]
   }
 
+  #[cfg(any(test, tidy_bench))]
   pub fn child(self, index: usize) -> Option<Child<'t>> {
     let slot = self.slot(index);
     if let Some(token) = slot.as_token() {
@@ -479,11 +460,13 @@ impl<'t> Node<'t> {
     (data.first_token..data.end_token).map(move |id| tree.token(id))
   }
 
+  #[cfg(test)]
   /// Roslyn's `GetFirstToken()`: its first token with a width.
   pub fn first_token(self) -> Token<'t> {
     self.tokens().find(|it| it.data().len > 0).unwrap_or(Token::none(self.tree))
   }
 
+  #[cfg(test)]
   /// Roslyn's `GetLastToken()`: its last token with a width.
   pub fn last_token(self) -> Token<'t> {
     self.tokens().rev().find(|it| it.data().len > 0).unwrap_or(Token::none(self.tree))
@@ -507,10 +490,6 @@ impl<'t> Node<'t> {
   /// Roslyn's `GetTrailingTrivia()`.
   pub fn trailing_trivia(self) -> TriviaList<'t> {
     self.last_token_with_zero_width().trailing_trivia()
-  }
-
-  pub fn has_leading_trivia(self) -> bool {
-    !self.leading_trivia().is_empty()
   }
 
   /// Where its text starts, without its leading trivia: Roslyn's `SpanStart`.
@@ -557,44 +536,8 @@ impl<'t> Node<'t> {
     })
   }
 
-  /// The view of `T` of this node, which must be one: `node.cast::<IfStatementSyntax>()`.
-  pub fn cast<T: Typed<'t>>(self) -> T {
-    T::from_node(self)
-  }
-
-  /// Whether a node of this kind is one of `kinds`.
-  pub fn is(self, kinds: &[SyntaxKind]) -> bool {
-    kinds.contains(&self.kind())
-  }
-
-  pub fn is_kind(self, kind: SyntaxKind) -> bool {
-    self.kind() == kind
-  }
-
-  /// The structure of a directive's trivia: the trivia whose structure it is, or `None`.
-  pub fn parent_trivia(self) -> Option<Trivia<'t>> {
-    if self.parent().is_some() {
-      return None;
-    }
-    let start = self.full_span_start() as u32;
-    let tree = self.tree;
-    tree
-      .trivia
-      .iter()
-      .position(|it| it.structure == self.id && it.start == start)
-      .map(|at| Trivia { tree, id: at as u32 })
-  }
-
-  pub fn is_expression(self) -> bool {
-    nodes::is_expression(self.kind())
-  }
-
   pub fn is_statement(self) -> bool {
     nodes::is_statement(self.kind())
-  }
-
-  pub fn is_type(self) -> bool {
-    nodes::is_type(self.kind())
   }
 }
 
@@ -674,10 +617,6 @@ impl<'t> Token<'t> {
     if self.is_none() { SyntaxKind::None } else { self.data().kind }
   }
 
-  pub fn is_kind(self, kind: SyntaxKind) -> bool {
-    self.kind() == kind
-  }
-
   /// Its text, without trivia: Roslyn's `Text` and `ToString()`.
   pub fn text(self) -> &'t str {
     if self.is_none() {
@@ -685,16 +624,6 @@ impl<'t> Token<'t> {
     }
     let data = self.data();
     &self.tree.text[data.start as usize..(data.start + data.len) as usize]
-  }
-
-  /// Roslyn's `ValueText` of an identifier or keyword: the text without a leading `@`. Literals have other value
-  /// texts; see `token_value`.
-  pub fn value_text(self) -> &'t str {
-    let text = self.text();
-    match self.kind() {
-      SyntaxKind::IdentifierToken => text.strip_prefix('@').unwrap_or(text),
-      _ => text,
-    }
   }
 
   /// The node that has it.
@@ -720,14 +649,6 @@ impl<'t> Token<'t> {
     }
     let data = self.data();
     TriviaList { tree: self.tree, start: data.trailing, end: data.end }
-  }
-
-  pub fn has_leading_trivia(self) -> bool {
-    !self.leading_trivia().is_empty()
-  }
-
-  pub fn has_trailing_trivia(self) -> bool {
-    !self.trailing_trivia().is_empty()
   }
 
   /// Roslyn's `SpanStart`.
@@ -758,22 +679,20 @@ impl<'t> Token<'t> {
     &self.tree.text[self.full_span_start()..self.full_span_end()]
   }
 
+  #[cfg(test)]
   /// Whether it is in the structure of a directive. The tokens of directives come after all the tokens of the text.
   pub fn is_in_structure(self) -> bool {
     !self.is_none()
       && self.tree.nodes.get(self.tree.root as usize).is_some_and(|it| self.id >= it.end_token)
   }
 
+  #[cfg(test)]
   /// Roslyn's `GetNextToken()`: the next token with a width, outside of the structure of directives.
   pub fn next_token(self) -> Token<'t> {
     self.step(1)
   }
 
-  /// Roslyn's `GetPreviousToken()`.
-  pub fn previous_token(self) -> Token<'t> {
-    self.step(-1)
-  }
-
+  #[cfg(test)]
   fn step(self, by: i64) -> Token<'t> {
     if self.is_none() {
       return self;
@@ -930,14 +849,6 @@ impl<'t> TriviaList<'t> {
   pub fn any_comment(self) -> bool {
     self.iter().any(Trivia::is_comment)
   }
-
-  /// The text of all of it.
-  pub fn full_text(self) -> &'t str {
-    match (self.first(), self.last()) {
-      (Some(first), Some(last)) => &self.tree.text[first.span_start()..last.span_end()],
-      _ => "",
-    }
-  }
 }
 
 impl<'t> IntoIterator for TriviaList<'t> {
@@ -999,30 +910,12 @@ impl<'t, T: Typed<'t>> SyntaxList<'t, T> {
     (!self.is_empty()).then(|| self.get(0))
   }
 
-  pub fn last(self) -> Option<T> {
-    (!self.is_empty()).then(|| self.get(self.len() - 1))
-  }
-
   pub fn iter(self) -> impl DoubleEndedIterator<Item = T> + ExactSizeIterator + Clone + 't
   where
     T: 't,
   {
     let tree = self.tree;
     self.elems().iter().map(move |elem| T::from_node(tree.node(elem.as_node().expect("a node"))))
-  }
-
-  /// The list as a node, if it isn't empty.
-  pub fn node(self) -> Option<Node<'t>> {
-    (self.list != NONE).then(|| self.tree.node(self.list))
-  }
-
-  /// Its elements and separators, in order, as children.
-  pub fn children(self) -> impl DoubleEndedIterator<Item = Child<'t>> + Clone + 't {
-    let tree = self.tree;
-    self.elems().iter().map(move |elem| match elem.as_token() {
-      Some(token) => Child::Token(tree.token(token)),
-      None => Child::Node(tree.node(elem.as_node().unwrap())),
-    })
   }
 }
 
@@ -1086,29 +979,6 @@ impl<'t, T: Typed<'t>> SeparatedList<'t, T> {
     let elem = self.inner.elems()[index * 2 + 1];
     self.inner.tree.token(elem.as_token().expect("a separator"))
   }
-
-  pub fn separators(
-    self,
-  ) -> impl DoubleEndedIterator<Item = Token<'t>> + ExactSizeIterator + Clone + 't {
-    let tree = self.inner.tree;
-    self
-      .inner
-      .elems()
-      .iter()
-      .skip(1)
-      .step_by(2)
-      .map(move |elem| tree.token(elem.as_token().expect("a separator")))
-  }
-
-  /// Its nodes and separators, in order: Roslyn's `GetWithSeparators()`.
-  pub fn children(self) -> impl DoubleEndedIterator<Item = Child<'t>> + Clone + 't {
-    self.inner.children()
-  }
-
-  /// The list as a node, if it isn't empty.
-  pub fn node(self) -> Option<Node<'t>> {
-    self.inner.node()
-  }
 }
 
 /// A list of tokens, such as modifiers: Roslyn's `SyntaxTokenList`.
@@ -1126,14 +996,6 @@ impl<'t> TokenList<'t> {
 
   pub fn get(self, index: usize) -> Token<'t> {
     self.0.tree.token(self.0.elems()[index].as_token().expect("a token"))
-  }
-
-  pub fn first(self) -> Option<Token<'t>> {
-    (!self.is_empty()).then(|| self.get(0))
-  }
-
-  pub fn last(self) -> Option<Token<'t>> {
-    (!self.is_empty()).then(|| self.get(self.len() - 1))
   }
 
   pub fn iter(self) -> impl DoubleEndedIterator<Item = Token<'t>> + ExactSizeIterator + Clone + 't {

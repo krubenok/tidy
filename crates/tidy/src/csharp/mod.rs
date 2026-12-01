@@ -11,7 +11,7 @@ pub(crate) mod doc;
 mod parse;
 mod preprocessor;
 mod print;
-pub mod syntax;
+mod syntax;
 
 use crate::Error;
 use crate::doc::Eol;

@@ -18,6 +18,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+  # A task gets only its own tools and the job's install_args, never all of mise.toml.
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
 
 jobs:
   # Fails the release before any build when a version or the release page is missing.
@@ -74,7 +76,7 @@ jobs:
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           version: 2026.11.15
-          install_args: rust
+          install_args: rust mr-boxington
           cache: false
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         if: matrix.zig
@@ -270,6 +272,7 @@ jobs:
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           version: 2026.11.15
+          install_args: rust mr-boxington bun
           cache: false
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         if: contains(matrix.target, 'musl')
@@ -304,6 +307,7 @@ jobs:
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           version: 2026.11.15
+          install_args: rust mr-boxington
           cache: false
       - run: rustup target add wasm32-unknown-unknown
       - run: mise run build:wasm
@@ -333,6 +337,7 @@ jobs:
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           version: 2026.11.15
+          install_args: bun
           cache: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -385,7 +390,7 @@ jobs:
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           version: 2026.11.15
-          install_args: rust
+          install_args: rust mr-boxington
           cache: false
       - name: Check crates.io
         id: published

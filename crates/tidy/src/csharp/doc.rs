@@ -426,9 +426,6 @@ pub(crate) struct Stream {
   scans: Vec<Scan>,
   /// How many `ForceFlat`s it is in.
   force_flat: u32,
-  /// How many times a scan met a piece, which it can't follow: CSharpier's doc never does that there.
-  #[cfg(tidy_bench)]
-  pub(crate) missed: u32,
 }
 
 impl Stream {
@@ -802,10 +799,6 @@ impl Stream {
       self.effects += 1;
     }
     if self.tracked {
-      #[cfg(tidy_bench)]
-      if self.scans.iter().any(|it| it.depth == self.frames.len() as u32) {
-        self.missed += 1;
-      }
       if !self.scans.is_empty() {
         self.scan_leaf(false);
       }
@@ -1447,28 +1440,7 @@ pub(crate) fn print(stream: Stream, options: &PrintOptions<'_>, output: &mut Str
 }
 /// Propagates breaks in the stream of `buffers`, then prints it.
 fn print_stream(buffers: &mut Buffers, options: &PrintOptions<'_>, output: &mut String) {
-  #[cfg(tidy_bench)]
-  let start = std::time::Instant::now();
   buffers.stream.propagate(&mut buffers.tasks, &mut buffers.groups);
-  #[cfg(tidy_bench)]
-  super::profile::lap(2, start);
-  #[cfg(tidy_bench)]
-  for op in &buffers.stream.ops {
-    use super::profile::count;
-    count(0, 1);
-    match op {
-      Op::Text(_) | Op::Padded(_) => count(1, 1),
-      Op::Line(..) => count(2, 1),
-      Op::Group { .. } | Op::Conditional { .. } => count(3, 1),
-      Op::Plain { .. } => count(4, 1),
-      Op::Indent { .. } => count(5, 1),
-      Op::IfBreak { .. } | Op::IndentIfBreak { .. } => count(6, 1),
-      Op::Call { .. } => count(7, 1),
-      _ => {}
-    }
-  }
-  #[cfg(tidy_bench)]
-  let start = std::time::Instant::now();
   let stream = &buffers.stream;
   let indents = match buffers.indents.take() {
     Some(indents)
@@ -1502,8 +1474,6 @@ fn print_stream(buffers: &mut Buffers, options: &PrintOptions<'_>, output: &mut 
   while let Some(command) = printer.remaining.pop() {
     printer.process(command);
   }
-  #[cfg(tidy_bench)]
-  super::profile::lap(3, start);
   buffers.remaining = printer.remaining;
   buffers.scratch = printer.scratch;
   buffers.group_modes = printer.group_modes;

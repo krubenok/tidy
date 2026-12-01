@@ -64,16 +64,10 @@ fn print_in(
   // Texts come from the text and the printers, which are ASCII.
   let stream = doc::stream(tree.text().is_ascii());
   let mut context = Context::new(bump, stream, options.end_of_line, tree.text());
-  #[cfg(tidy_bench)]
-  let start = std::time::Instant::now();
   node::print(tree.root(), &mut context);
-  #[cfg(tidy_bench)]
-  super::profile::lap(1, start);
   if context.state.too_deep {
     return Err(Error::TooDeep);
   }
-  #[cfg(tidy_bench)]
-  super::profile::count(10, context.out.missed as u64);
   doc::print(context.out, options, output);
   Ok(())
 }
@@ -318,13 +312,10 @@ impl<'a> Context<'a> {
   }
 
   /// Where tidy prints a token out of CSharpier's order, which prints the same unless a token is to take the line
-  /// that `NextTriviaNeedsLine` asks for: the oracle counts those.
+  /// that `NextTriviaNeedsLine` asks for.
   #[inline]
   pub fn check_order(&self) {
-    #[cfg(tidy_bench)]
-    if self.state.next_trivia_needs_line {
-      super::profile::count(9, 1);
-    }
+    debug_assert!(!self.state.next_trivia_needs_line, "a token printed out of CSharpier's order");
   }
 
   /// `DocUtilities.ContainsBreak`.

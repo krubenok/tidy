@@ -66,13 +66,7 @@ impl Formatter {
   pub fn format(&mut self, text: &str, options: &Options) -> Result<&str, Error> {
     let (bom, text) = crate::without_bom(text);
     self.output.clear();
-    #[cfg(tidy_bench)]
-    profile::REPASS.set(false);
-    #[cfg(tidy_bench)]
-    let start = std::time::Instant::now();
     parse::parse(text, &[], &mut self.tree)?;
-    #[cfg(tidy_bench)]
-    profile::lap(0, start);
     if !options.generated && begins_with_auto_generated_comment(&self.tree) {
       self.output.push_str(text);
       return Ok(crate::with_bom(bom, &mut self.output));
@@ -80,50 +74,15 @@ impl Formatter {
     let print = print_options(options, text);
     print::print(&self.tree, &print, &mut self.output)?;
     if self.tree.has_directives {
-      #[cfg(tidy_bench)]
-      profile::REPASS.set(true);
       for set in preprocessor::sets(&self.tree) {
         let symbols: Vec<&str> = set.iter().map(String::as_str).collect();
         std::mem::swap(&mut self.output, &mut self.scratch);
         self.output.clear();
-        #[cfg(tidy_bench)]
-        let start = std::time::Instant::now();
         parse::parse(&self.scratch, &symbols, &mut self.tree)?;
-        #[cfg(tidy_bench)]
-        profile::lap(0, start);
         print::print(&self.tree, &print, &mut self.output)?;
       }
     }
     Ok(crate::with_bom(bom, &mut self.output))
-  }
-}
-
-/// Phase timers, for profiles only.
-#[cfg(tidy_bench)]
-pub(crate) mod profile {
-  use std::cell::Cell;
-  use std::time::Instant;
-
-  thread_local! {
-    pub static PHASES: Cell<[u64; 10]> = const { Cell::new([0; 10]) };
-    pub static COUNTS: Cell<[u64; 11]> = const { Cell::new([0; 11]) };
-    pub static REPASS: Cell<bool> = const { Cell::new(false) };
-  }
-
-  pub fn count(at: usize, by: u64) {
-    let mut counts = COUNTS.get();
-    counts[at] += by;
-    COUNTS.set(counts);
-  }
-
-  /// Adds the time since `start` to `phase`, and returns now.
-  pub fn lap(phase: usize, start: Instant) -> Instant {
-    let now = Instant::now();
-    let at = phase + if REPASS.get() { 5 } else { 0 };
-    let mut phases = PHASES.get();
-    phases[at] += (now - start).as_nanos() as u64;
-    PHASES.set(phases);
-    now
   }
 }
 
@@ -163,18 +122,6 @@ fn begins_with_auto_generated_comment(tree: &Tree) -> bool {
 pub mod bench {
   use super::*;
 
-  /// Nanoseconds spent in each phase on this thread, for profiles: parse, build, propagate, print and lex (in parse), for the first
-  /// pass and then for the passes of preprocessor symbols.
-  pub fn take_phases() -> [u64; 10] {
-    profile::PHASES.take()
-  }
-
-  /// Counts for profiles: ops, texts, lines, groups, plain groups, indents, if-breaks, calls, nodes, tokens printed
-  /// out of order where it could matter, and scans that met a piece.
-  pub fn take_counts() -> [u64; 11] {
-    profile::COUNTS.take()
-  }
-
   /// Parses `text`, and returns its tree in the text form of `syntax::dump`.
   pub fn parse_dump(text: &str) -> Result<String, Error> {
     let mut tree = Tree::default();
@@ -204,36 +151,10 @@ pub mod bench {
     Ok(output)
   }
 
-  /// Prints a tree into `output` once, as `print_dump` does, for the print bench: the tree is loaded beforehand.
-  pub fn print_tree(tree: &Tree, options: &Options, output: &mut String) -> Result<(), Error> {
-    let print = print_options(options, tree.text());
-    output.clear();
-    print::print(tree, &print, output)
-  }
-
-  /// Parses and prints `text` once, without the passes for preprocessor symbols, reusing its buffers.
-  pub fn format_once(text: &str, options: &Options) -> Result<(), Error> {
-    thread_local! {
-      static STATE: std::cell::RefCell<(Tree, String)> = std::cell::RefCell::default();
-    }
-    STATE.with_borrow_mut(|(tree, output)| {
-      parse::parse(text, &[], tree)?;
-      output.clear();
-      print::print(tree, &print_options(options, text), output)
-    })
-  }
-
   /// The doc of a tree in the text form, as CSharpier's `DocSerializer` writes it.
   pub fn doc_dump(dump: &str) -> Result<String, String> {
     let tree = Tree::load(dump)?;
     Ok(print::serialize(&tree))
-  }
-
-  /// The sets of preprocessor symbols of a text.
-  pub fn symbol_sets(text: &str) -> Result<Vec<Vec<String>>, Error> {
-    let mut tree = Tree::default();
-    parse::parse(text, &[], &mut tree)?;
-    Ok(preprocessor::sets(&tree))
   }
 }
 

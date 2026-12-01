@@ -94,7 +94,7 @@ Where a hot path departs from CSharpier's code, it prints the same, and says why
   to the side, and called where it goes, once or more, as CSharpier uses the same doc. That keeps CSharpier's order
   of printing nodes, so group ids number the same and `PrintingContextState` changes the same. Tokens, which number
   no groups, print in the order of the doc where CSharpier prints them earlier or later: that can only differ when
-  `NextTriviaNeedsLine` is set, which `check_order` counts for the oracle, and which never happens in the corpus.
+  `NextTriviaNeedsLine` is set, which `check_order` asserts in debug builds, and which never happens in the corpus.
 - What CSharpier looks at in a doc after making it, the stream finds as it writes: `RemoveInitialDoubleHardLine` is a
   scan that follows the first doc of each list, counting the docs of concats only while it does; `ContainsBreak`
   looks at the ops of a piece; `CompilationUnit` keeps track of the docs of its concat when the file ends with

@@ -126,6 +126,10 @@ description = "Write Roslyn 5.12.0's C# trees and CSharpier 1.4.1's outputs, wit
 dir = "tests/oracle/csharp/roslyn"
 run = "dotnet run -c Release --"
 
+[tasks."generate:csharp"]
+description = "Write C#'s syntax kinds and nodes, and the oracle's fields, from Roslyn 5.12.0's source: mise run generate:csharp -- <roslyn>/src/Compilers/CSharp/Portable/Syntax"
+run = "node tests/oracle/csharp/generate.ts"
+
 [tasks."oracle:csharp"]
 description = "Compare C# with Roslyn's trees and CSharpier's outputs: mise run oracle:csharp -- trees <trees> <dir> | print <trees> <expected> | fixtures <trees> | files <dir> <expected> | doc <tree>"
 dir = "tests/oracle/csharp"

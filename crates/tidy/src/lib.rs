@@ -17,6 +17,7 @@ macro_rules! bench_pub {
 
 #[cfg(feature = "config")]
 pub mod config;
+#[cfg(feature = "csharp")]
 pub mod csharp;
 pub mod css;
 mod directive;
@@ -143,6 +144,7 @@ pub(crate) fn with_bom(had: bool, output: &mut String) -> &str {
 /// The parsers that aren't public, for `bench/parse` only: built with `--cfg tidy_bench`, never as a feature.
 #[cfg(tidy_bench)]
 pub mod bench {
+  #[cfg(feature = "csharp")]
   pub use crate::csharp::bench::parse as csharp;
   pub use crate::css::bench_parse as css;
   pub use crate::dockerfile::bench_parse as dockerfile;

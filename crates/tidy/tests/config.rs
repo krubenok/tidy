@@ -71,6 +71,7 @@ fn sets_dockerfile() {
   assert!(options.indent_stages && options.healthcheck_cmd_new_line);
 }
 
+#[cfg(feature = "csharp")]
 #[test]
 fn sets_csharp() {
   let config =

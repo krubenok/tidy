@@ -471,6 +471,7 @@ pub fn of(language: crate::Language) -> &'static str {
     Language::Dockerfile => "dockerfile",
     Language::Ini(_) => "ini",
     Language::Graphql => "graphql",
+    #[cfg(feature = "csharp")]
     Language::Csharp => "csharp",
     #[cfg(feature = "js")]
     Language::Js(_) => "js",

@@ -91,7 +91,7 @@ Each language is its own module, with its own `Options` and `format`:
 let output = tidy::css::format(source, &tidy::css::Options::default(), &mut Verbatim)?;
 ```
 
-The modules are `css`, `dockerfile`, `graphql`, `handlebars`, `html`, `ini`, `js`, `json`, `markdown`, `toml`, `xml` and `yaml`. Use these when you know the language and want to skip the dispatch.
+The modules are `csharp`, `css`, `dockerfile`, `graphql`, `handlebars`, `html`, `ini`, `js`, `json`, `markdown`, `toml`, `xml` and `yaml`. Use these when you know the language and want to skip the dispatch.
 
 ## Embedded code
 

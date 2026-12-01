@@ -172,6 +172,7 @@ pub(crate) fn own(language: &str) -> Option<&'static str> {
     "ini" | "dosini" | "cfg" | "cnf" | "properties" | "editorconfig" | "editor-config"
     | "npmrc" | "shellcheckrc" => Some("ini"),
     "gitconfig" | "gitmodules" => Some("gitconfig"),
+    #[cfg(feature = "csharp")]
     "cs" | "csharp" | "c#" | "CSharp" | "C#" => Some("csharp"),
     _ => None,
   }
@@ -340,7 +341,7 @@ pub(crate) fn builtin_in(
   scripts: &Scripts,
   host: Host,
 ) -> Option<String> {
-  use crate::{csharp, dockerfile, graphql, ini, json, toml, yaml};
+  use crate::{dockerfile, graphql, ini, json, toml, yaml};
   let parser = request.parser();
   #[cfg(feature = "js")]
   if crate::js::template::formats(parser) {
@@ -379,10 +380,12 @@ pub(crate) fn builtin_in(
       let formatted = dockerfile::format(request.code, &options).ok()?;
       return Some(formatted.trim_end().to_owned());
     }
+    #[cfg(feature = "csharp")]
     "csharp" if request.indent == 0 => {
+      use crate::csharp::{Options, format};
       let eol = Some(crate::doc::Eol::Lf);
-      let options = csharp::Options { width: request.width, eol, ..csharp::Options::default() };
-      let formatted = csharp::format(request.code, &options).ok()?;
+      let options = Options { width: request.width, eol, ..Options::default() };
+      let formatted = format(request.code, &options).ok()?;
       return Some(formatted.trim_end().to_owned());
     }
     "graphql" => {

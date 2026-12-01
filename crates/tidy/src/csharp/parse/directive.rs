@@ -154,10 +154,10 @@ impl<'t> Directives<'t> {
   /// Fails if an `#if` or `#region` is left open at the end of the text.
   pub(super) fn check_end(&self, at: usize) -> LResult<()> {
     if self.has_unfinished_if() {
-      return Err(super::Fail { at: at as u32, message: "#endif directive expected" });
+      return Err(super::Fail::Syntax { at: at as u32, message: "#endif directive expected" });
     }
     if self.has_unfinished_region() {
-      return Err(super::Fail { at: at as u32, message: "#endregion directive expected" });
+      return Err(super::Fail::Syntax { at: at as u32, message: "#endregion directive expected" });
     }
     Ok(())
   }
@@ -891,7 +891,7 @@ impl DirectiveParser {
   }
 
   fn parse_not(&mut self, lexer: &mut Lexer<'_>) -> LResult<(Elem, bool)> {
-    lexer.check_stack(self.at)?;
+    lexer.check_stack()?;
     if self.cur(lexer)?.kind == SyntaxKind::ExclamationToken {
       let op = self.take(lexer)?;
       let (operand, value) = self.parse_not(lexer)?;

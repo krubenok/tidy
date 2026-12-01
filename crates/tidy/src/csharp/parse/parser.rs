@@ -4,6 +4,7 @@
 use super::Fail;
 use super::lexer::Lexed;
 use crate::csharp::syntax::{Elem, NONE, NodeData, SyntaxKind, Tree, nodes};
+use crate::stack::Stack;
 
 pub(super) type PResult<T> = Result<T, Fail>;
 pub(super) type K = SyntaxKind;
@@ -45,17 +46,6 @@ pub(super) mod term {
 /// How deep the parse may nest before it gives up, as Roslyn does when its stack runs out.
 const MAX_DEPTH: u32 = 1500;
 
-/// How much of the stack the parse may use before it gives up: half of the smallest stack it may run on, Windows'
-/// main thread's.
-pub(super) const STACK_BUDGET: usize = 512 << 10;
-
-/// Where the stack is now: the address of a local.
-#[inline(always)]
-pub(super) fn stack_position() -> usize {
-  let marker = 0u8;
-  std::hint::black_box(&marker) as *const u8 as usize
-}
-
 pub(super) struct Parser<'a> {
   pub(super) tokens: &'a [Lexed],
   pub(super) pos: usize,
@@ -67,16 +57,15 @@ pub(super) struct Parser<'a> {
   /// Errors in the speculative parse, which fail the parse if it is kept.
   errors: u32,
   first_error: Option<Fail>,
-  /// An error no speculation recovers from: nesting too deep.
-  pub(super) fatal: Option<Fail>,
+  /// Whether the text nests too deeply, which no speculation recovers from.
+  pub(super) too_deep: bool,
   pub(super) term: u32,
   pub(super) in_async: bool,
   pub(super) in_query: bool,
   pub(super) in_field_keyword: bool,
   pub(super) force_conditional_access: bool,
   pub(super) depth: u32,
-  /// Where the stack was when the parse began.
-  stack: usize,
+  stack: Stack,
 }
 
 /// Roslyn's `ResetPoint`: where to go back to.
@@ -109,14 +98,14 @@ impl<'a> Parser<'a> {
       speculating: 0,
       errors: 0,
       first_error: None,
-      fatal: None,
+      too_deep: false,
       term: 0,
       in_async: false,
       in_query: false,
       in_field_keyword: false,
       force_conditional_access: false,
       depth: 0,
-      stack: stack_position(),
+      stack: Stack::new(),
     }
   }
 
@@ -240,7 +229,7 @@ impl<'a> Parser<'a> {
 
   /// An error where Roslyn reports one: the parse fails, unless it is speculative.
   pub(super) fn error(&mut self, message: &'static str) -> PResult<()> {
-    let fail = Fail { at: self.cur().start, message };
+    let fail = Fail::Syntax { at: self.cur().start, message };
     if self.speculating == 0 {
       return Err(fail);
     }
@@ -258,12 +247,9 @@ impl<'a> Parser<'a> {
   #[inline]
   pub(super) fn enter(&mut self) -> PResult<()> {
     self.depth += 1;
-    if self.depth > MAX_DEPTH
-      || (self.depth & 31 == 0 && self.stack.abs_diff(stack_position()) > STACK_BUDGET)
-    {
-      let fail = Fail { at: self.cur().start, message: super::TOO_DEEP };
-      self.fatal.get_or_insert(fail);
-      return Err(fail);
+    if self.depth > MAX_DEPTH || (self.depth & 31 == 0 && !self.stack.has_room()) {
+      self.too_deep = true;
+      return Err(Fail::TooDeep);
     }
     Ok(())
   }
@@ -274,11 +260,10 @@ impl<'a> Parser<'a> {
 
   /// Whether a scan, which can't fail, has used too much of the stack: the parse then fails at its end.
   pub(super) fn out_of_stack(&mut self) -> bool {
-    if self.stack.abs_diff(stack_position()) <= STACK_BUDGET {
+    if self.stack.has_room() {
       return false;
     }
-    let fail = Fail { at: self.cur().start, message: super::TOO_DEEP };
-    self.fatal.get_or_insert(fail);
+    self.too_deep = true;
     true
   }
 
@@ -301,7 +286,9 @@ impl<'a> Parser<'a> {
     self.speculating = point.speculating;
     if self.speculating == 0 && self.errors > 0 {
       self.errors = 0;
-      return Err(self.first_error.take().unwrap_or(Fail { at: 0, message: "Syntax error" }));
+      return Err(
+        self.first_error.take().unwrap_or(Fail::Syntax { at: 0, message: "Syntax error" }),
+      );
     }
     if self.errors == 0 {
       self.first_error = None;

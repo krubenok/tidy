@@ -9,6 +9,7 @@ use super::Fail;
 use super::unicode;
 use crate::csharp::syntax::TriviaData;
 use crate::csharp::syntax::{NONE, SyntaxKind, token_flags};
+use crate::stack::Stack;
 
 /// A token as the lexer reads it: its leading trivia are `trivia[leading..trailing]`, its trailing trivia
 /// `trivia[trailing..end]`.
@@ -69,8 +70,7 @@ pub(super) struct Lexer<'t> {
   pub(super) scratch: String,
   /// The end part of the last interpolated string read.
   string_end: usize,
-  /// Where the stack was when the lexer began.
-  stack: usize,
+  stack: Stack,
 }
 
 /// The bytes that may start trivia: whitespace, line breaks, comments, directives, conflict markers, and characters
@@ -118,7 +118,7 @@ impl<'t> Lexer<'t> {
       holes: Vec::new(),
       scratch: String::new(),
       string_end: 0,
-      stack: super::parser::stack_position(),
+      stack: Stack::new(),
     }
   }
 
@@ -150,15 +150,15 @@ impl<'t> Lexer<'t> {
 
   /// Fails if the lexer, in strings in interpolations or in a directive's parentheses, has used too much of the
   /// stack.
-  pub(super) fn check_stack(&self, at: usize) -> LResult<()> {
-    if self.stack.abs_diff(super::parser::stack_position()) > super::parser::STACK_BUDGET {
-      return self.fail(at, super::TOO_DEEP);
+  pub(super) fn check_stack(&self) -> LResult<()> {
+    if !self.stack.has_room() {
+      return Err(Fail::TooDeep);
     }
     Ok(())
   }
 
   pub(super) fn fail<T>(&self, at: usize, message: &'static str) -> LResult<T> {
-    Err(Fail { at: at as u32, message })
+    Err(Fail::Syntax { at: at as u32, message })
   }
 
   // ───────────────────────────── characters ─────────────────────────────

@@ -24,22 +24,23 @@ mod unicode;
 use super::syntax::{Elem, NONE, Tree};
 use crate::Error;
 
-/// Where the parse failed, and why.
+/// Why the parse failed.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Fail {
-  pub(crate) at: u32,
-  pub(crate) message: &'static str,
+pub(crate) enum Fail {
+  /// Where Roslyn reports an error.
+  Syntax { at: u32, message: &'static str },
+  /// The text nests deeper than the stack allows.
+  TooDeep,
 }
-
-/// The message of a parse that nests too deeply, which is [`Error::TooDeep`].
-pub(crate) const TOO_DEEP: &str = "the text nests too deeply";
 
 impl From<Fail> for Error {
   fn from(fail: Fail) -> Self {
-    if fail.message == TOO_DEEP {
-      return Error::TooDeep;
+    match fail {
+      Fail::Syntax { at, message } => {
+        Error::Syntax { message: message.to_owned(), at: at as usize }
+      }
+      Fail::TooDeep => Error::TooDeep,
     }
-    Error::Syntax { message: fail.message.to_owned(), at: fail.at as usize }
   }
 }
 
@@ -94,10 +95,10 @@ fn parse_with(
   lexed?;
   let mut parser = parser::Parser::new(&buffers.tokens, tree, std::mem::take(&mut buffers.scratch));
   let root = parser.parse_compilation_unit();
-  let fatal = parser.fatal;
+  let too_deep = parser.too_deep;
   buffers.scratch = std::mem::take(&mut parser.scratch);
-  if let Some(fatal) = fatal {
-    return Err(fatal.into());
+  if too_deep {
+    return Err(Error::TooDeep);
   }
   let root = root?;
   tree.root = root.as_node().unwrap_or(NONE);
@@ -424,10 +425,7 @@ mod tests {
         if let Err(fail) = result {
           failed += 1;
           if failed < 10 {
-            eprintln!(
-              "{source}: {fail:?} {:?}",
-              &text[fail.at as usize..(fail.at as usize + 40).min(text.len())]
-            );
+            eprintln!("{source}: {fail:?}");
           }
           continue;
         }

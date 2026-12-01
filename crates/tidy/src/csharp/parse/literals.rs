@@ -686,7 +686,7 @@ impl Lexer<'_> {
     record: bool,
   ) -> LResult<StringScan> {
     let start = self.pos;
-    self.check_stack(start)?;
+    self.check_stack()?;
     let (kind, dollars, quotes) = self.scan_open_quote(interpolated)?;
     let open = (start as u32, self.pos as u32);
     let mut holes = 0;
@@ -975,7 +975,7 @@ impl Lexer<'_> {
 
   fn scan_hole_bracketed(&mut self, kind: StringKind, end: u8) -> LResult<()> {
     let start = self.pos;
-    self.check_stack(start)?;
+    self.check_stack()?;
     self.pos += 1;
     self.scan_hole_text(kind, end, false)?;
     if self.peek(0) == end && !self.at_end() {

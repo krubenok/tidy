@@ -64,7 +64,10 @@ Most entries come from bun's ports, which correct the places where Prettier's ou
 | [xml-embed-by-name](#xml-embed-by-name)                                                   | xml                          | approved 2026-11-23 |
 | [xml-hex-character-reference](#xml-hex-character-reference)                               | xml                          | approved 2026-11-23 |
 | [xml-ignore-trims-xml-whitespace](#xml-ignore-trims-xml-whitespace)                       | xml                          | approved 2026-11-23 |
+| [xml-doctype-internal-subset](#xml-doctype-internal-subset)                               | xml                          | approved 2026-11-30 |
+| [xml-ignore-next-node](#xml-ignore-next-node)                                             | xml                          | approved 2026-11-30 |
 | [html-borrowed-markers-once](#html-borrowed-markers-once)                                 | html                         | approved 2026-11-01 |
+| [html-svg-text-xml-space-preserve](#html-svg-text-xml-space-preserve)                     | html/vue                     | approved 2026-11-30 |
 | [toml-byte-order-mark](#toml-byte-order-mark)                                             | toml                         | approved 2026-11-01 |
 | [toml-embedded](#toml-embedded)                                                           | markdown/css/html/handlebars | approved 2026-11-01 |
 | [dockerfile-bare-continuation](#dockerfile-bare-continuation)                             | dockerfile                   | approved 2026-11-23 |
@@ -721,6 +724,23 @@ Prettier: "<b>a</b>><pre>>\n"
 tidy:     "<b>a</b><pre><i>x</i>\n"
 ```
 
+### html-svg-text-xml-space-preserve
+
+- Status: approved 2026-11-30
+- Why: An SVG `<text>` under `xml:space="preserve"` renders each space, tab and line break as a space. Prettier collapses its whitespace and indents its lines, which changes the rendered text. tidy prints it, and the elements in it, as it prints a `<pre>`. The `preserve` can be on the `<text>` or any SVG element around it. Firefox keeps the whitespace even under a nearer `xml:space="default"`, so tidy keeps it too. Outside `<text>`, SVG does not render whitespace, so the rest of the file is still formatted.
+- Where: crates/tidy/src/html/preprocess.rs:126-141 (`scope_of`), utilities.rs:87-92 (`is_pre_like`), utilities.rs:309-312, print.rs:488
+- Parser: html
+
+```
+input:    "<svg><text xml:space=\"preserve\">two  spaces</text></svg>\n"
+Prettier: "<svg><text xml:space=\"preserve\">two spaces</text></svg>\n"
+tidy:     "<svg><text xml:space=\"preserve\">two  spaces</text></svg>\n"
+
+input:    "<svg xml:space=\"preserve\"><text x=\"0\">a  <tspan>b  c</tspan>  d</text></svg>\n"
+Prettier: "<svg xml:space=\"preserve\">\n  <text x=\"0\">\n    a\n    <tspan>b c</tspan>\n    d\n  </text>\n</svg>\n"
+tidy:     "<svg xml:space=\"preserve\">\n  <text x=\"0\">a  <tspan>b  c</tspan>  d</text>\n</svg>\n"
+```
+
 ### vue-v-pre-interpolation
 
 - Status: approved 2026-11-01
@@ -790,6 +810,36 @@ tidy:     "<a>\n  <b>\u00a0</b>\n  <c>\u00a0x\u00a0</c>\n</a>\n"
 ```
 
 In the corpus of `tests/oracle/xml.ts`, this changes 9 files. One is an SVG of Vite's documentation, where `<tspan>` elements that hold a no-break space put the spaces between "Vite", "Dev" and "Server", and the plugin removes them.
+
+### xml-doctype-internal-subset
+
+- Status: approved 2026-11-30
+- Why: A DOCTYPE can declare entities in an internal subset (`[ <!ENTITY ...> ]`), as SVG exporters such as Illustrator write. The plugin's parser has no rule for it and rejects the file. tidy keeps the subset as written.
+- Where: crates/tidy/src/xml/lexer.rs:165, lexer.rs:178-207 (`subset`, `declaration`), parser.rs:76-79, print.rs:94-97
+- Parser: xml
+
+```
+input:    "<!DOCTYPE svg [\n  <!ENTITY ns \"http://ns.adobe.com/Flows/1.0/\">\n]>\n<svg xmlns:x=\"&ns;\"><rect/></svg>\n"
+Prettier: "ERROR: SyntaxError: unexpected character: ->[<- at offset: 14, skipped 1 characters. (1:15)"
+tidy:     "<!DOCTYPE svg [\n  <!ENTITY ns \"http://ns.adobe.com/Flows/1.0/\">\n]>\n<svg xmlns:x=\"&ns;\"><rect /></svg>\n"
+```
+
+### xml-ignore-next-node
+
+- Status: approved 2026-11-30
+- Why: The plugin keeps only ranges as written (`prettier-ignore-start` and `-end` between the children of one element). It formats the node after `<!-- prettier-ignore -->`, so a generated file, such as an icon sprite or an exported diagram, cannot be kept as written. tidy keeps that node as written, as Prettier does in HTML. Before the root element, the directive keeps the whole element.
+- Where: crates/tidy/src/xml/print.rs:110-112 (`item`), print.rs:214 (`fragment`), print.rs:478-516 (`ignored_items`)
+- Parser: xml
+
+```
+input:    "<!-- prettier-ignore -->\n<svg><g><rect/><rect/></g></svg>\n"
+Prettier: "<!-- prettier-ignore -->\n<svg><g><rect /><rect /></g></svg>\n"
+tidy:     "<!-- prettier-ignore -->\n<svg><g><rect/><rect/></g></svg>\n"
+
+input:    "<a>\n  <!-- prettier-ignore -->\n  <b   c=\"d\"/>\n  <e   f=\"g\"/>\n</a>\n"
+Prettier: "<a>\n  <!-- prettier-ignore -->\n  <b c=\"d\" />\n  <e f=\"g\" />\n</a>\n"
+tidy:     "<a>\n  <!-- prettier-ignore -->\n  <b   c=\"d\"/>\n  <e f=\"g\" />\n</a>\n"
+```
 
 ## TOML
 

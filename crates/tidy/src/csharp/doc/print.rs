@@ -72,9 +72,9 @@ impl Indents {
   }
 }
 
-/// The buffers of the printer, kept between files.
+/// The buffers of the printer, which a `Formatter` keeps between files.
 #[derive(Default)]
-struct Buffers {
+pub(crate) struct Buffers {
   stream: Stream,
   tasks: Vec<Task>,
   groups: Vec<u32>,
@@ -85,26 +85,22 @@ struct Buffers {
   region_indents: Vec<u32>,
 }
 
-thread_local! {
-  static BUFFERS: Cell<Buffers> = Cell::new(Buffers::default());
+impl Buffers {
+  /// A stream to write a doc in, with the buffers of the last. `ascii` if all its texts are, which saves measuring
+  /// them.
+  pub(crate) fn stream(&mut self, ascii: bool) -> Stream {
+    let mut stream = std::mem::take(&mut self.stream);
+    stream.clear(ascii, false);
+    stream
+  }
+
+  /// `DocPrinter.Print`: propagates breaks in the doc of `stream`, then prints it.
+  pub(crate) fn print(&mut self, stream: Stream, options: &PrintOptions<'_>, output: &mut String) {
+    self.stream = stream;
+    print_stream(self, options, output);
+  }
 }
 
-/// A stream to write a doc in, with the buffers of the last. `ascii` if all its texts are, which saves measuring them.
-pub(crate) fn stream(ascii: bool) -> Stream {
-  let mut buffers = BUFFERS.take();
-  let mut stream = std::mem::take(&mut buffers.stream);
-  BUFFERS.set(buffers);
-  stream.clear(ascii, false);
-  stream
-}
-
-/// `DocPrinter.Print`: propagates breaks in the doc of `stream`, then prints it.
-pub(crate) fn print(stream: Stream, options: &PrintOptions<'_>, output: &mut String) {
-  let mut buffers = BUFFERS.take();
-  buffers.stream = stream;
-  print_stream(&mut buffers, options, output);
-  BUFFERS.set(buffers);
-}
 /// Propagates breaks in the stream of `buffers`, then prints it.
 fn print_stream(buffers: &mut Buffers, options: &PrintOptions<'_>, output: &mut String) {
   buffers.stream.propagate(&mut buffers.tasks, &mut buffers.groups);
@@ -664,7 +660,8 @@ mod tests {
   use super::*;
 
   fn print_doc(write: impl Fn(&mut Stream), width: usize) -> String {
-    let mut stream = stream(true);
+    let mut buffers = Buffers::default();
+    let mut stream = buffers.stream(true);
     write(&mut stream);
     let mut out = String::new();
     let options = PrintOptions {
@@ -674,7 +671,7 @@ mod tests {
       end_of_line: "\n",
       trim_initial_lines: true,
     };
-    print(stream, &options, &mut out);
+    buffers.print(stream, &options, &mut out);
     out
   }
 

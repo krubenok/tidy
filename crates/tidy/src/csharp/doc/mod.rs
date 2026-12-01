@@ -271,7 +271,7 @@ mod stream;
 mod width;
 
 pub use dotnet::{dotnet_trim, is_dotnet_whitespace, read_lines};
-pub(crate) use print::{PrintOptions, print, stream};
+pub(crate) use print::{Buffers, PrintOptions};
 #[cfg(tidy_bench)]
 pub(crate) use serialize::{marked_stream, serialize};
 pub(crate) use stream::{Kind, Stream};

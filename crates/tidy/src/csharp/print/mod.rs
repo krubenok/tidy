@@ -30,45 +30,47 @@ use bumpalo::collections::Vec as BumpVec;
 #[cfg(tidy_bench)]
 use rustc_hash::FxHashMap;
 
+/// The arena and the doc buffers of the printers, which a `Formatter` keeps between files.
+#[derive(Default)]
+pub(crate) struct Buffers {
+  bump: Bump,
+  doc: doc::Buffers,
+}
+
+/// The largest arena that a `Formatter` keeps between files.
+const ARENA_LIMIT: usize = 64 << 20;
+
 /// Prints `tree` into `output`.
 pub(crate) fn print(
   tree: &Tree,
   options: &PrintOptions<'_>,
   output: &mut String,
+  buffers: &mut Buffers,
 ) -> Result<(), Error> {
-  ARENA.with(|arena| {
-    let mut bump = arena.take();
-    bump.reset();
-    let result = print_in(&bump, tree, options, output);
-    // Keeps the arena for the next file, unless a huge file made it huge.
-    if bump.allocated_bytes() <= ARENA_LIMIT {
-      arena.set(bump);
-    }
-    result
-  })
-}
-
-/// The largest arena that a thread keeps between files.
-const ARENA_LIMIT: usize = 64 << 20;
-
-thread_local! {
-  static ARENA: std::cell::Cell<Bump> = std::cell::Cell::new(Bump::new());
+  buffers.bump.reset();
+  let result = print_in(&buffers.bump, &mut buffers.doc, tree, options, output);
+  // Keeps the arena for the next file, unless a huge file made it huge.
+  if buffers.bump.allocated_bytes() > ARENA_LIMIT {
+    buffers.bump = Bump::new();
+  }
+  result
 }
 
 fn print_in(
   bump: &Bump,
+  buffers: &mut doc::Buffers,
   tree: &Tree,
   options: &PrintOptions<'_>,
   output: &mut String,
 ) -> Result<(), Error> {
   // Texts come from the text and the printers, which are ASCII.
-  let stream = doc::stream(tree.text().is_ascii());
+  let stream = buffers.stream(tree.text().is_ascii());
   let mut context = Context::new(bump, stream, options.end_of_line, tree.text());
   node::print(tree.root(), &mut context);
   if context.state.too_deep {
     return Err(Error::TooDeep);
   }
-  doc::print(context.out, options, output);
+  buffers.print(context.out, options, output);
   Ok(())
 }
 

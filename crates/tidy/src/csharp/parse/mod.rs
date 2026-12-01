@@ -44,29 +44,28 @@ impl From<Fail> for Error {
   }
 }
 
-/// The buffers of the lexer and the parser, which a thread keeps between parses so they don't allocate each time.
+/// The buffers of the lexer and the parser, which a `Formatter` keeps between parses so they don't allocate each time.
 #[derive(Default)]
-struct Buffers {
+pub(crate) struct Buffers {
   tokens: Vec<lexer::Lexed>,
   structures: Tree,
   placed: Vec<(u32, u32)>,
   scratch: Vec<Elem>,
 }
 
-thread_local! {
-  static BUFFERS: std::cell::RefCell<Buffers> = std::cell::RefCell::new(Buffers::default());
-}
-
 /// Parses `text`, without a byte order mark, into `tree`, with the preprocessor symbols `symbols` defined. Fails
 /// where Roslyn reports an error, but for `#error` directives.
-pub(crate) fn parse(text: &str, symbols: &[&str], tree: &mut Tree) -> Result<(), Error> {
-  let mut buffers = BUFFERS.with(|it| std::mem::take(&mut *it.borrow_mut()));
-  let result = parse_with(text, symbols, tree, &mut buffers);
+pub(crate) fn parse(
+  text: &str,
+  symbols: &[&str],
+  tree: &mut Tree,
+  buffers: &mut Buffers,
+) -> Result<(), Error> {
+  let result = parse_with(text, symbols, tree, buffers);
   buffers.tokens.clear();
   buffers.structures.clear();
   buffers.placed.clear();
   buffers.scratch.clear();
-  BUFFERS.with(|it| *it.borrow_mut() = buffers);
   result
 }
 
@@ -160,7 +159,8 @@ mod tests {
   /// The tree of `text`, in the text form of `syntax::dump`.
   fn dump(text: &str, symbols: &[&str]) -> String {
     let mut tree = Tree::default();
-    parse(text, symbols, &mut tree).unwrap_or_else(|error| panic!("{text}: {error:?}"));
+    parse(text, symbols, &mut tree, &mut Buffers::default())
+      .unwrap_or_else(|error| panic!("{text}: {error:?}"));
     tree.dump()
   }
 
@@ -220,10 +220,13 @@ mod tests {
       "class C { }\n#:package X\n",
       "class C {\n<<<<<<< HEAD\n}\n",
     ] {
-      assert!(parse(text, &[], &mut Tree::default()).is_err(), "{text}");
+      assert!(parse(text, &[], &mut Tree::default(), &mut Buffers::default()).is_err(), "{text}");
     }
     // Roslyn reports `#error`, but CSharpier formats the file anyway.
-    assert!(parse("#error stop\nclass C { }\n", &[], &mut Tree::default()).is_ok());
+    assert!(
+      parse("#error stop\nclass C { }\n", &[], &mut Tree::default(), &mut Buffers::default())
+        .is_ok()
+    );
   }
 
   #[test]
@@ -237,10 +240,16 @@ mod tests {
   #[test]
   fn gives_up_on_deep_nesting() {
     let text = format!("class C {{ int x = {}1{}; }}", "(".repeat(5000), ")".repeat(5000));
-    assert!(matches!(parse(&text, &[], &mut Tree::default()), Err(Error::TooDeep)));
+    assert!(matches!(
+      parse(&text, &[], &mut Tree::default(), &mut Buffers::default()),
+      Err(Error::TooDeep)
+    ));
     let text =
       format!("class C {{ string x = $\"{{{}1{}}}\"; }}", "(".repeat(100_000), ")".repeat(100_000));
-    assert!(matches!(parse(&text, &[], &mut Tree::default()), Err(Error::TooDeep)));
+    assert!(matches!(
+      parse(&text, &[], &mut Tree::default(), &mut Buffers::default()),
+      Err(Error::TooDeep)
+    ));
   }
 
   #[test]
@@ -352,7 +361,7 @@ mod tests {
         };
         let Ok(text) = std::fs::read_to_string(sources.join(&source)) else { continue };
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned();
-        let result = parse(&text, &symbols, &mut tree);
+        let result = parse(&text, &symbols, &mut tree, &mut Buffers::default());
         let ok = match (error, result) {
           (true, result) => result.is_err(),
           (false, Err(error)) => {

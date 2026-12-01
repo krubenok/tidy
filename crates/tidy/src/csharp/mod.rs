@@ -57,6 +57,8 @@ pub fn format(text: &str, options: &Options) -> Result<String, Error> {
 #[derive(Default)]
 pub struct Formatter {
   tree: Tree,
+  parse: parse::Buffers,
+  print: print::Buffers,
   output: String,
   scratch: String,
 }
@@ -66,20 +68,20 @@ impl Formatter {
   pub fn format(&mut self, text: &str, options: &Options) -> Result<&str, Error> {
     let (bom, text) = crate::without_bom(text);
     self.output.clear();
-    parse::parse(text, &[], &mut self.tree)?;
+    parse::parse(text, &[], &mut self.tree, &mut self.parse)?;
     if !options.generated && begins_with_auto_generated_comment(&self.tree) {
       self.output.push_str(text);
       return Ok(crate::with_bom(bom, &mut self.output));
     }
     let print = print_options(options, text);
-    print::print(&self.tree, &print, &mut self.output)?;
+    print::print(&self.tree, &print, &mut self.output, &mut self.print)?;
     if self.tree.has_directives {
       for set in preprocessor::sets(&self.tree) {
         let symbols: Vec<&str> = set.iter().map(String::as_str).collect();
         std::mem::swap(&mut self.output, &mut self.scratch);
         self.output.clear();
-        parse::parse(&self.scratch, &symbols, &mut self.tree)?;
-        print::print(&self.tree, &print, &mut self.output)?;
+        parse::parse(&self.scratch, &symbols, &mut self.tree, &mut self.parse)?;
+        print::print(&self.tree, &print, &mut self.output, &mut self.print)?;
       }
     }
     Ok(crate::with_bom(bom, &mut self.output))
@@ -125,20 +127,16 @@ pub mod bench {
   /// Parses `text`, and returns its tree in the text form of `syntax::dump`.
   pub fn parse_dump(text: &str) -> Result<String, Error> {
     let mut tree = Tree::default();
-    parse::parse(text, &[], &mut tree)?;
+    parse::parse(text, &[], &mut tree, &mut parse::Buffers::default())?;
     Ok(tree.dump())
   }
 
-  /// Parses `text`, for the parse bench, into a tree whose buffers are reused, as `Formatter` reuses them.
+  /// Parses `text`, for the parse bench.
   pub fn parse(text: &str) -> bool {
-    thread_local! {
-      static TREE: std::cell::RefCell<Tree> = std::cell::RefCell::default();
-    }
-    TREE.with_borrow_mut(|tree| {
-      let parsed = parse::parse(text, &[], tree).is_ok();
-      std::hint::black_box(&*tree);
-      parsed
-    })
+    let mut tree = Tree::default();
+    let parsed = parse::parse(text, &[], &mut tree, &mut parse::Buffers::default()).is_ok();
+    std::hint::black_box(tree);
+    parsed
   }
 
   /// Prints a tree in the text form once, without the passes for preprocessor symbols: what CSharpier prints for
@@ -147,7 +145,8 @@ pub mod bench {
     let tree = Tree::load(dump)?;
     let print = print_options(options, tree.text());
     let mut output = String::new();
-    print::print(&tree, &print, &mut output).map_err(|error| error.to_string())?;
+    print::print(&tree, &print, &mut output, &mut print::Buffers::default())
+      .map_err(|error| error.to_string())?;
     Ok(output)
   }
 

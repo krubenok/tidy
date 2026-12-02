@@ -1,4 +1,4 @@
-//! C#, with CSharpier 1.4.1's formatting tests in `fixtures/csharp`: `X.test` prints as `X.expected.test`, or as itself
+//! C#, with CSharpier 1.4.2's formatting tests in `fixtures/csharp`: `X.test` prints as `X.expected.test`, or as itself
 //! if there's none, with tabs if its name ends with `_Tabs`, as CSharpier's tests run. `tests/oracle/csharp` compares
 //! tidy with CSharpier on any folder.
 

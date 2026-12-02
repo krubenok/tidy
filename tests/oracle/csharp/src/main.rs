@@ -1,4 +1,4 @@
-//! Compares tidy's C# parser with Roslyn 5.12.0, and its printer with CSharpier 1.4.1, with what the Roslyn oracle in
+//! Compares tidy's C# parser with Roslyn 5.12.0, and its printer with CSharpier 1.4.2, with what the Roslyn oracle in
 //! `roslyn/` writes. Build those first:
 //!
 //!   cd roslyn && dotnet run -c Release -- tree <trees> <folder>

@@ -41,6 +41,7 @@ pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) {
         | SyntaxKind::ConditionalAccessExpression
     ) && !nodes::is_member_access_expression(expr_kind)
       && !nodes::is_postfix_unary_expression(expr_kind)
+      && !has_comment_or_directive_before(node)
     {
       return c.group(|c| {
         c.concat(|c| {
@@ -91,6 +92,9 @@ pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) {
     group_printed_nodes_on_lines(&printed_nodes)
   };
 
+  let has_comment_or_directive_between_groups = groups.iter().skip(1).any(|range| {
+    printed_nodes[range.clone()].iter().any(|it| has_comment_or_directive_before(it.node))
+  });
   let should_merge_first_two_groups =
     should_merge_first_two_groups(&printed_nodes, &groups, parent);
   let cutoff = if should_merge_first_two_groups { 3 } else { 2 };
@@ -122,7 +126,7 @@ pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) {
       }
     });
 
-  if force_one_line {
+  if force_one_line && !has_comment_or_directive_between_groups {
     return c.group(|c| {
       c.concat(|c| {
         for printed in &printed_nodes {
@@ -134,17 +138,19 @@ pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) {
 
   let first = &printed_nodes[group(0)];
   // What decides `expandedOnly` from the syntax alone.
-  let expanded_by_syntax = first.iter().any(|it| match it.node.kind() {
-    SyntaxKind::ArrayCreationExpression => true,
-    SyntaxKind::ObjectCreationExpression => {
-      ObjectCreationExpressionSyntax(it.node).initializer().is_some()
-    }
-    _ => false,
-  }) || (first[0].node.kind() == SyntaxKind::ParenthesizedExpression
-    && matches!(
-      ParenthesizedExpressionSyntax(first[0].node).expression().kind(),
-      SyntaxKind::SwitchExpression | SyntaxKind::QueryExpression
-    ))
+  let expanded_by_syntax = has_comment_or_directive_between_groups
+    || first.iter().any(|it| match it.node.kind() {
+      SyntaxKind::ArrayCreationExpression => true,
+      SyntaxKind::ObjectCreationExpression => {
+        ObjectCreationExpressionSyntax(it.node).initializer().is_some()
+      }
+      _ => false,
+    })
+    || (first[0].node.kind() == SyntaxKind::ParenthesizedExpression
+      && matches!(
+        ParenthesizedExpressionSyntax(first[0].node).expression().kind(),
+        SyntaxKind::SwitchExpression | SyntaxKind::QueryExpression
+      ))
     || parent.is_some_and(|it| {
       it.kind() == SyntaxKind::ExpressionStatement
         && ExpressionStatementSyntax(it).semicolon_token().leading_trivia().any_comment()
@@ -153,7 +159,13 @@ pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) {
 
   if expanded_by_syntax {
     // Each doc is in the expanded doc once: they print in place.
-    return print_expanded(&printed_nodes, &groups, should_merge_first_two_groups, c);
+    return print_expanded(
+      &printed_nodes,
+      &groups,
+      should_merge_first_two_groups,
+      has_comment_or_directive_between_groups,
+      c,
+    );
   }
 
   // Each doc is in both options, and the docs decide which: they print to the side, as the one line option, and
@@ -174,14 +186,33 @@ pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) {
     || (printed_nodes[0].node.kind() == SyntaxKind::ParenthesizedExpression
       && c.out.indent_in_group_contains_break(printed_nodes[0].doc));
   if expanded_only {
-    print_expanded(&printed_nodes, &groups, should_merge_first_two_groups, c)
+    print_expanded(&printed_nodes, &groups, should_merge_first_two_groups, false, c)
   } else {
     c.conditional_group(|c| {
       c.option(|c| c.emit(one_line));
-      c.option(|c| print_expanded(&printed_nodes, &groups, should_merge_first_two_groups, c));
+      c.option(|c| {
+        print_expanded(&printed_nodes, &groups, should_merge_first_two_groups, false, c)
+      });
     })
   }
 }
+/// HasCommentOrDirectiveBefore: a comment or directive before the `.` or `?` of an access, or a comment after the
+/// token before it.
+fn has_comment_or_directive_before(node: Node<'_>) -> bool {
+  let kind = node.kind();
+  let token = if nodes::is_member_access_expression(kind) {
+    MemberAccessExpressionSyntax(node).operator_token()
+  } else if kind == SyntaxKind::ConditionalAccessExpression {
+    ConditionalAccessExpressionSyntax(node).operator_token()
+  } else if kind == SyntaxKind::MemberBindingExpression {
+    MemberBindingExpressionSyntax(node).operator_token()
+  } else {
+    return false;
+  };
+  token.leading_trivia().iter().any(|it| it.is_directive() || it.is_comment())
+    || token.previous_token().trailing_trivia().any_comment()
+}
+
 /// Writes the doc of a node of a chain: in place, or its piece.
 fn print_node<'a>(printed: &PrintedNode<'a>, c: &mut Context<'a>) {
   if !printed.doc.is_null() {
@@ -212,6 +243,7 @@ fn print_expanded<'a>(
   printed_nodes: &[PrintedNode<'a>],
   groups: &Groups,
   should_merge_first_two_groups: bool,
+  has_comment_or_directive_between_groups: bool,
   c: &mut Context<'a>,
 ) {
   c.concat(|c| {
@@ -223,7 +255,10 @@ fn print_expanded<'a>(
         // Printed in place: an argument list in a group of an indent.
         _ => matches!(it.part, Part::ArgumentList(list) if argument_list::is_indented(list)),
       });
-      c.indent_if(groups.len() > 2 && !ends_with_indent, |c| docs_of(second, c));
+      c.indent_if(
+        (groups.len() > 2 || has_comment_or_directive_between_groups) && !ends_with_indent,
+        |c| docs_of(second, c),
+      );
     } else {
       c.null();
     }
@@ -426,7 +461,10 @@ fn should_merge_first_two_groups(
   groups: &Groups,
   parent: Option<Node<'_>>,
 ) -> bool {
-  if groups.len() < 2 || groups[0].len() != 1 {
+  if groups.len() < 2
+    || groups[0].len() != 1
+    || has_comment_or_directive_before(printed_nodes[groups[1].start].node)
+  {
     return false;
   }
   let first_node = printed_nodes[groups[0].start].node;

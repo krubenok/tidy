@@ -1,6 +1,6 @@
 # C#
 
-tidy formats C# as [CSharpier](https://github.com/belav/csharpier) 1.4.1 does, which parses with Roslyn 5.12.0. The
+tidy formats C# as [CSharpier](https://github.com/belav/csharpier) 1.4.2 does, which parses with Roslyn 5.12.0. The
 goal is CSharpier's output, byte for byte, for every file that Roslyn parses without errors.
 
 ```text
@@ -55,7 +55,7 @@ what a speculative parse added.
 
 ## The oracle
 
-`tests/oracle/csharp/roslyn` is a .NET program that parses with Roslyn 5.12.0 and formats with CSharpier 1.4.1, and
+`tests/oracle/csharp/roslyn` is a .NET program that parses with Roslyn 5.12.0 and formats with CSharpier 1.4.2, and
 `tests/oracle/csharp` compares tidy with what it writes. With the .NET 10 SDK:
 
 ```sh

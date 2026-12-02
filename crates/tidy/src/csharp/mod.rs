@@ -1,4 +1,4 @@
-//! C# as CSharpier 1.4.1 formats it, with a port of its printer, over a parser that builds Roslyn's syntax trees.
+//! C# as CSharpier 1.4.2 formats it, with a port of its printer, over a parser that builds Roslyn's syntax trees.
 //!
 //! ```text
 //! text ─ parse::parse ─→ syntax::Tree ─ print::print ─→ doc::Stream ─ doc::print ─→ String

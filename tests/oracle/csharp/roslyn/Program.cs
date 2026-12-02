@@ -1,4 +1,4 @@
-// The Roslyn oracle, for tidy's C# formatter. It parses with Roslyn 5.12.0 and formats with CSharpier 1.4.1, as
+// The Roslyn oracle, for tidy's C# formatter. It parses with Roslyn 5.12.0 and formats with CSharpier 1.4.2, as
 // CSharpier does:
 //
 //   dotnet run -c Release -- tree <out> <file or folder>...

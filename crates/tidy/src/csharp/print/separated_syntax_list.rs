@@ -45,6 +45,9 @@ fn print_impl<'a, T: Typed<'a> + Into<Node<'a>> + 'a>(
   c.concat(|c| {
     let count = list.len();
     let separator_count = list.separator_count();
+    if has_directive_between_items(list, starting_index) {
+      c.break_parent();
+    }
     let mut unformatted_code: Option<String> = None;
     let mut print_unformatted = false;
     for x in starting_index..count {
@@ -125,4 +128,36 @@ fn print_impl<'a, T: Typed<'a> + Into<Node<'a>> + 'a>(
       c.text(dotnet_trim(&code));
     }
   })
+}
+
+/// `HasDirectiveBetweenItems`: a directive before an item, a separator, or the token that closes the list, from
+/// `starting_index` on. Base lists don't count.
+fn has_directive_between_items<'a, T: Typed<'a> + Into<Node<'a>> + 'a>(
+  list: SeparatedList<'a, T>,
+  starting_index: usize,
+) -> bool {
+  let count = list.len();
+  if count == 0 || list.get(0).into().parent().is_some_and(|it| it.kind() == SyntaxKind::BaseList) {
+    return false;
+  }
+  if (starting_index..count).any(|x| list.get(x).into().leading_trivia().any_directive()) {
+    return true;
+  }
+  let separator_count = list.separator_count();
+  if (starting_index..separator_count).any(|x| list.separator(x).leading_trivia().any_directive()) {
+    return true;
+  }
+  let last_token = if separator_count == count {
+    list.separator(separator_count - 1)
+  } else {
+    list.get(count - 1).into().last_token()
+  };
+  let closing_token = last_token.next_token();
+  matches!(
+    closing_token.kind(),
+    SyntaxKind::CloseParenToken
+      | SyntaxKind::CloseBracketToken
+      | SyntaxKind::CloseBraceToken
+      | SyntaxKind::GreaterThanToken
+  ) && closing_token.leading_trivia().any_directive()
 }

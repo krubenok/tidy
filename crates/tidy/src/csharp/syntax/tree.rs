@@ -466,7 +466,6 @@ impl<'t> Node<'t> {
     self.tokens().find(|it| it.data().len > 0).unwrap_or(Token::none(self.tree))
   }
 
-  #[cfg(test)]
   /// Roslyn's `GetLastToken()`: its last token with a width.
   pub fn last_token(self) -> Token<'t> {
     self.tokens().rev().find(|it| it.data().len > 0).unwrap_or(Token::none(self.tree))
@@ -686,13 +685,16 @@ impl<'t> Token<'t> {
       && self.tree.nodes.get(self.tree.root as usize).is_some_and(|it| self.id >= it.end_token)
   }
 
-  #[cfg(test)]
   /// Roslyn's `GetNextToken()`: the next token with a width, outside of the structure of directives.
   pub fn next_token(self) -> Token<'t> {
     self.step(1)
   }
 
-  #[cfg(test)]
+  /// Roslyn's `GetPreviousToken()`: the token with a width before it, outside of the structure of directives.
+  pub fn previous_token(self) -> Token<'t> {
+    self.step(-1)
+  }
+
   fn step(self, by: i64) -> Token<'t> {
     if self.is_none() {
       return self;

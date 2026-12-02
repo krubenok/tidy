@@ -2,6 +2,7 @@
 
 use super::members_with_forced_lines::Members;
 use super::prelude::*;
+use super::syntax_node_extensions::index_of_next_end_of_line;
 
 /// Writes the docs of a namespace, each a doc of the list around them.
 pub(crate) fn print_namespace<'a>(node: BaseNamespaceDeclarationSyntax<'a>, c: &mut Context<'a>) {
@@ -59,23 +60,58 @@ fn print<'a>(
     return;
   }
 
-  if !usings.is_empty() || !externs.is_empty() {
-    let first = members.get(0);
-    let mut directives = first.leading_trivia().iter().filter(|it| it.is_directive()).peekable();
-    if directives.peek().is_some() {
-      let all_end_if = directives.all(|it| it.kind() == SyntaxKind::EndIfDirectiveTrivia);
-      if (!is_compilation_unit_with_attributes && all_end_if) || !all_end_if {
-        c.emit(extra_new_lines::print(first.0));
+  let mut skip_first_hard_line =
+    usings.is_empty() && externs.is_empty() && !is_compilation_unit_with_attributes;
+  let first = members.get(0);
+  let leading_trivia = first.leading_trivia();
+  if is_compilation_unit_with_attributes {
+    if first_directive_is_closing(leading_trivia) {
+      c.emit(extra_new_lines::print(first.0));
+      skip_first_hard_line = true;
+      if needs_line_after_closing_directive(leading_trivia) {
+        c.state.next_trivia_needs_line = true;
       }
-    } else if !is_compilation_unit_with_attributes {
-      c.hard_line();
     }
+  } else if !usings.is_empty() || !externs.is_empty() {
+    c.emit(if leading_trivia.any_directive() {
+      extra_new_lines::print(first.0)
+    } else {
+      Doc::HARD_LINE
+    });
   }
 
-  members_with_forced_lines::print(
-    node,
-    Members::List(members),
-    c,
-    usings.is_empty() && externs.is_empty() && !is_compilation_unit_with_attributes,
-  );
+  members_with_forced_lines::print(node, Members::List(members), c, skip_first_hard_line);
+}
+
+/// `FirstDirectiveIsClosing`: the first directive closes one, an `#elif`, `#else`, `#endif` or `#endregion`.
+fn first_directive_is_closing(leading_trivia: TriviaList<'_>) -> bool {
+  leading_trivia.iter().find(|it| it.is_directive()).is_some_and(|it| {
+    matches!(
+      it.kind(),
+      SyntaxKind::ElifDirectiveTrivia
+        | SyntaxKind::ElseDirectiveTrivia
+        | SyntaxKind::EndIfDirectiveTrivia
+        | SyntaxKind::EndRegionDirectiveTrivia
+    )
+  })
+}
+
+/// `NeedsLineAfterClosingDirective`: no `#if`, and the last directive is an `#endif` or `#endregion` with no line
+/// break after it.
+fn needs_line_after_closing_directive(leading_trivia: TriviaList<'_>) -> bool {
+  let mut last_directive = None;
+  for (index, trivia) in leading_trivia.iter().enumerate() {
+    if trivia.kind() == SyntaxKind::IfDirectiveTrivia {
+      return false;
+    }
+    if trivia.is_directive() {
+      last_directive = Some(index);
+    }
+  }
+  last_directive.is_some_and(|index| {
+    matches!(
+      leading_trivia.get(index).kind(),
+      SyntaxKind::EndIfDirectiveTrivia | SyntaxKind::EndRegionDirectiveTrivia
+    ) && index_of_next_end_of_line(leading_trivia, index).is_none()
+  })
 }

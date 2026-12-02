@@ -22,7 +22,7 @@ The authoritative list is [`docs/credits.md`](https://github.com/lukeed/tidy/blo
 - **[taplo](https://github.com/tamasfe/taplo)** 0.14.0: the TOML lexer, parser and formatter. © Ferenc Tamás.
 - **[@prettier/plugin-xml](https://github.com/prettier/plugin-xml)** 3.4.2: the XML printer. © Kevin Newton.
 - **[prettier-plugin-ini](https://github.com/kddnewton/prettier-plugin-ini)** 1.3.0: the INI parser and printer. © Kevin Newton.
-- **[CSharpier](https://github.com/belav/csharpier)** 1.4.1: the C# printer, its doc printer, its preprocessor symbol sets, and its formatting tests. © Bela VanderVoort.
+- **[CSharpier](https://github.com/belav/csharpier)** 1.4.2: the C# printer, its doc printer, its preprocessor symbol sets, and its formatting tests. © Bela VanderVoort.
 - **[Roslyn](https://github.com/dotnet/roslyn)** 5.12.0: the kinds and fields of C#'s syntax nodes, and the decisions of the lexer and parser that tidy's C# parser follows. © .NET Foundation and Contributors.
 - **[dprint-plugin-dockerfile](https://github.com/dprint/dprint-plugin-dockerfile)** 0.7.0: the Dockerfile parser and generator, with the parts of dprint-core's printer they use. © David Sherret.
 - **[graphql-js](https://github.com/graphql/graphql-js)** 17: the GraphQL lexer and parser, through Bun's port. © GraphQL Contributors.

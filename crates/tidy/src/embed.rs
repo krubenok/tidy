@@ -55,7 +55,8 @@ pub struct Request<'a> {
   pub lang: &'a str,
   pub kind: Kind,
   /// The framework whose rules the code follows, where they differ from the language's own: `vue`, whose
-  /// expressions may hold filters, or `ng`, for Angular's directives.
+  /// expressions may hold filters, `ng`, for Angular's directives, or `astro`, whose scripts and front matter Babel
+  /// parses.
   pub host: Option<&'static str>,
   /// The code is the value of an attribute, as in `style="..."` or `@click="..."`, where a host may prefer single
   /// quotes.
@@ -118,6 +119,8 @@ impl<'a> Request<'a> {
   pub(crate) fn parser(&self) -> &'a str {
     let block = matches!(self.kind, Kind::Block | Kind::FrontMatter);
     match (self.lang, self.kind, self.host) {
+      ("js", _, Some("astro")) if block => "babel",
+      ("ts", _, Some("astro")) if block => "babel-ts",
       ("js", _, None) if block => "babel",
       ("ts", _, None) if block => "typescript",
       ("md", _, None) if block => "markdown",
@@ -221,7 +224,11 @@ pub(crate) fn code_block(
   scripts: &Scripts,
   embed: &mut dyn Embed,
 ) -> Option<String> {
-  let language = crate::languages::parser(code.lang).or(own(code.lang))?;
+  let language = match code.lang {
+    #[cfg(feature = "astro")]
+    "astro" => "astro",
+    lang => crate::languages::parser(lang).or(own(lang))?,
+  };
   let request = Request { width: code.width, ..Request::new(code.text, language, Hole::Block) };
   embed
     .format(request)
@@ -352,6 +359,18 @@ pub(crate) fn builtin_in(
     && let Some(markup) = markup(parser)
   {
     return markup_block(request, markup, tab_width, tabs, scripts);
+  }
+  #[cfg(feature = "astro")]
+  if parser == "astro" && request.indent == 0 {
+    let options = crate::astro::Options {
+      width: request.width,
+      tab_width,
+      tabs,
+      js: scripts.clone(),
+      ..crate::astro::Options::default()
+    };
+    let formatted = crate::astro::format(request.code, &options, &mut Verbatim).ok()?;
+    return Some(formatted.trim_end().to_owned());
   }
   if parser == "markdown" && request.indent == 0 {
     return Some(markdown(request, tab_width, tabs, scripts).trim_end().to_owned());

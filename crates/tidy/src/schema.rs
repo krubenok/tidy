@@ -145,7 +145,7 @@ pub fn shared() -> Vec<Opt> {
       "whitespace",
       &["strict", "auto", "ignore"],
       "auto",
-      "Whitespace sensitivity in HTML, Vue, Handlebars and XML. `strict` for XML.",
+      "Whitespace sensitivity in HTML, Vue, Handlebars, Astro and XML. `strict` for XML.",
     ),
     choice(
       "quote",
@@ -289,6 +289,22 @@ pub fn section(name: &str) -> Vec<Opt> {
       vec![choice("wrap", &["preserve", "always", "never"], "preserve", "How to wrap prose.")]
     }
     "vue" => vec![flag("indentBlocks", false, "Indent the contents of `<script>` and `<style>`.")],
+    "astro" => vec![
+      opt(
+        "shorthand",
+        Kind::Flag,
+        Value::Null,
+        "Write `name={name}` as `{name}`, or the reverse with false. Unset, each attribute keeps its form.",
+      ),
+      flag("frontMatter", true, "Format the front matter. False keeps it as it is written."),
+      flag("indentBlocks", true, "Indent the contents of top-level `<script>` and `<style>`."),
+      choice(
+        "compress",
+        &["jsx", "html", "none"],
+        "jsx",
+        "Which whitespace Astro's compiler collapses: the project's `compressHTML`.",
+      ),
+    ],
     "handlebars" => vec![choice(
       "dialect",
       &["auto", "handlebars", "tempura"],
@@ -369,9 +385,10 @@ pub fn section(name: &str) -> Vec<Opt> {
 }
 
 /// Every language section, in the order the docs list them.
-pub const SECTIONS: &[&str] = &[
+const ALL: &[&str] = &[
   "html",
   "vue",
+  "astro",
   "handlebars",
   "css",
   "json",
@@ -385,11 +402,20 @@ pub const SECTIONS: &[&str] = &[
   "js",
 ];
 
+/// The language sections that this build reads, in the order the docs list them.
+pub fn sections() -> impl Iterator<Item = &'static str> {
+  let built = |name: &&str| {
+    (*name != "js" || cfg!(feature = "js")) && (*name != "astro" || cfg!(feature = "astro"))
+  };
+  ALL.iter().copied().filter(built)
+}
+
 /// What a section formats, as its description names it.
 fn title(section: &str) -> &str {
   match section {
     "html" => "HTML",
     "vue" => "Vue",
+    "astro" => "Astro",
     "handlebars" => "Handlebars",
     "css" => "CSS, SCSS and Less",
     "json" => "JSON",
@@ -466,6 +492,8 @@ pub fn of(language: crate::Language) -> &'static str {
     Language::Graphql => "graphql",
     #[cfg(feature = "js")]
     Language::Js(_) => "js",
+    #[cfg(feature = "astro")]
+    Language::Astro => "astro",
   }
 }
 
@@ -489,12 +517,12 @@ pub fn schema() -> String {
     json!({ "type": "string", "description": "The JSON Schema of this file, for editors." }),
   );
 
-  for name in SECTIONS {
+  for name in sections() {
     // A section takes the shared options too, with its own on top.
     let mut inner = properties(&shared());
     inner.extend(properties(&section(name)));
     root.insert(
-      (*name).to_owned(),
+      name.to_owned(),
       json!({
         "type": "object",
         "description": format!("Options for {} only.", title(name)),

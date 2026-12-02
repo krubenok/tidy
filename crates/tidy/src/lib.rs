@@ -14,6 +14,8 @@ macro_rules! bench_pub {
   };
 }
 
+#[cfg(feature = "astro")]
+pub mod astro;
 #[cfg(feature = "config")]
 pub mod config;
 pub mod css;
@@ -130,6 +132,25 @@ pub(crate) fn read_without_bom<T>(
   })
 }
 
+/// `error` at its offset in `text`, which a formatter was given, from its offset in what it parsed: `text` without a
+/// byte order mark, and with each `\r\n` as `\n` if `lf`.
+pub(crate) fn located(error: Error, text: &str, lf: bool) -> Error {
+  let Error::Syntax { message, at } = error else { return error };
+  let (bom, rest) = without_bom(text);
+  let shift = if bom { '\u{FEFF}'.len_utf8() } else { 0 };
+  let bytes = rest.as_bytes();
+  let mut original = at;
+  if lf {
+    let (mut read, mut parsed) = (0, 0);
+    while parsed < at && read < bytes.len() {
+      read += if bytes[read..].starts_with(b"\r\n") { 2 } else { 1 };
+      parsed += 1;
+    }
+    original = read + (at - parsed);
+  }
+  Error::Syntax { message, at: original + shift }
+}
+
 /// Puts back the byte order mark that `without_bom` split off.
 pub(crate) fn with_bom(had: bool, output: &mut String) -> &str {
   if had {
@@ -141,6 +162,11 @@ pub(crate) fn with_bom(had: bool, output: &mut String) -> &str {
 /// The parsers that aren't public, for `bench/parse` only: built with `--cfg tidy_bench`, never as a feature.
 #[cfg(tidy_bench)]
 pub mod bench {
+  #[cfg(feature = "astro")]
+  pub use crate::astro::{
+    bench_dump as astro_dump, bench_parse as astro, bench_scan as astro_scan,
+    bench_tsx as astro_tsx,
+  };
   pub use crate::css::bench_parse as css;
   pub use crate::dockerfile::bench_parse as dockerfile;
   pub use crate::graphql::bench_parse as graphql;

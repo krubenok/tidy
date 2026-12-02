@@ -17,6 +17,7 @@ Every tool checks every file of each corpus, using all cores, on an M1 Max. Time
 | Less            |    396 | **9.7 ms** |   37 ms |    48 ms |    58 ms |  1,491 ms |
 | HTML            |    151 | **6.4 ms** |   34 ms |   237 ms |    14 ms |    327 ms |
 | Vue             |    230 | **7.3 ms** |   34 ms |   435 ms |   205 ms |    684 ms |
+| Astro           |  1,772 |  **37 ms** |         |   667 ms |   108 ms |  1,738 ms |
 | Handlebars      |     57 | **3.7 ms** |   30 ms |   201 ms |          |    279 ms |
 | Markdown        |  2,834 |  **37 ms** |   71 ms |    80 ms |   188 ms |  6,618 ms |
 | YAML            |    435 |  **24 ms** |   35 ms |    46 ms |   104 ms |  1,271 ms |
@@ -48,6 +49,8 @@ tidy adds 6 ms to do it. Prettier adds 12 seconds.
 
 **XML is listed apart** because its corpus is 6,784 files, over half the total, which would dominate a combined figure and flatter whichever tool is best at XML.
 
+**Astro is not in the total** because bun fmt formats it only through Prettier, so the bench does not run bun fmt on it, and a total with Astro would not compare the same work.
+
 **The ranking depends on what you format.** `bun fmt` and oxfmt are fast on JavaScript and slow on markup: oxfmt takes 237 ms on 151 HTML files, where tidy takes 6.4 ms. A JavaScript-only repository sees a much smaller gap than these totals suggest.
 
 **Throughput, not latency.** Every number is a whole corpus with every core busy. Formatting one file on save is a different measurement, dominated by process start, which is where a native binary is furthest ahead of a Node process.
@@ -71,27 +74,28 @@ $ bun bench/run.ts
 
 ## Versions
 
-| Tool     | Version           |
-| -------- | ----------------- |
-| Prettier | 3.9.9             |
-| bun fmt  | 1.4.4             |
-| oxfmt    | 0.75.0            |
-| dprint   | the plugins below |
+| Tool     | Version                      |
+| -------- | ---------------------------- |
+| Prettier | 3.9.9                        |
+| bun fmt  | 1.4.4                        |
+| oxfmt    | 0.75.0, and 0.81.0 for Astro |
+| dprint   | the plugins below            |
 
 Prettier and dprint ran with these plugins. dprint ran as the plugins' crates, built into one binary in `bench/dprint`, not through the dprint command.
 
-| Plugin                     | Version | For                        |
-| -------------------------- | ------- | -------------------------- |
-| `@prettier/plugin-xml`     | 3.4.2   | Prettier: XML              |
-| `prettier-plugin-sh`       | 0.20.2  | Prettier: Dockerfiles      |
-| `prettier-plugin-ini`      | 1.3.0   | Prettier: INI              |
-| `markup_fmt`               | 0.25.0  | dprint: HTML, Vue and XML  |
-| `malva`                    | 0.16.0  | dprint: CSS, SCSS and Less |
-| `dprint-plugin-json`       | 0.25.2  | dprint: JSON               |
-| `pretty_yaml`              | 0.6.0   | dprint: YAML               |
-| `dprint-plugin-toml`       | 0.9.0   | dprint: TOML               |
-| `dprint-plugin-dockerfile` | 0.7.0   | dprint: Dockerfiles        |
-| `dprint-plugin-markdown`   | 0.28.2  | dprint: Markdown           |
-| `pretty_graphql`           | 0.2.3   | dprint: GraphQL            |
+| Plugin                     | Version | For                              |
+| -------------------------- | ------- | -------------------------------- |
+| `@prettier/plugin-xml`     | 3.4.2   | Prettier: XML                    |
+| `prettier-plugin-sh`       | 0.20.2  | Prettier: Dockerfiles            |
+| `prettier-plugin-ini`      | 1.3.0   | Prettier: INI                    |
+| `prettier-plugin-astro`    | 1.1.2   | Prettier and oxfmt: Astro        |
+| `markup_fmt`               | 0.25.0  | dprint: HTML, Vue, Astro and XML |
+| `malva`                    | 0.16.0  | dprint: CSS, SCSS and Less       |
+| `dprint-plugin-json`       | 0.25.2  | dprint: JSON                     |
+| `pretty_yaml`              | 0.6.0   | dprint: YAML                     |
+| `dprint-plugin-toml`       | 0.9.0   | dprint: TOML                     |
+| `dprint-plugin-dockerfile` | 0.7.0   | dprint: Dockerfiles              |
+| `dprint-plugin-markdown`   | 0.28.2  | dprint: Markdown                 |
+| `pretty_graphql`           | 0.2.3   | dprint: GraphQL                  |
 
 Numbers move as these tools change. If a result here is stale, the scripts above are the way to check.

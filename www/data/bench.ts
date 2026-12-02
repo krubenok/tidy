@@ -90,6 +90,15 @@ let rows: Row[] = [
     prettier: 684,
   },
   {
+    corpus: "Astro",
+    files: 1772,
+    tidy: 37,
+    bun: null,
+    oxfmt: 667,
+    dprint: 108,
+    prettier: 1738,
+  },
+  {
     corpus: "Handlebars",
     files: 57,
     tidy: 3.7,

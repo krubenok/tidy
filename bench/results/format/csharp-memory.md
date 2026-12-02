@@ -4,12 +4,12 @@
 
 | Threads |     tidy |  tidy speed | CSharpier | CSharpier speed | tidy is faster by |
 | ------: | -------: | ----------: | --------: | --------------: | ----------------: |
-|       1 | 2,341 ms |  31.5 MiB/s | 16,386 ms |       4.5 MiB/s |             7.00x |
-|      16 |   278 ms | 264.8 MiB/s |  3,553 ms |      20.7 MiB/s |            12.77x |
+|       1 | 2,580 ms |  28.6 MiB/s | 19,773 ms |       3.7 MiB/s |             7.67x |
+|      16 |   320 ms | 230.2 MiB/s |  4,052 ms |      18.2 MiB/s |            12.66x |
 
 ## Setup
 
 - Date: 2026-12-02
-- Commit: 189890b
+- Commit: b569f9d
 - Machine: AMD EPYC 7763 64-Core Processor , 16 cores, 10.0.26300
-- Tools: tidy at the commit above, CSharpier 1.4.1, .NET 10.0.15
+- Tools: tidy at the commit above, CSharpier 1.4.2, .NET 10.0.15

@@ -137,7 +137,13 @@ fn has_directive_between_items<'a, T: Typed<'a> + Into<Node<'a>> + 'a>(
   starting_index: usize,
 ) -> bool {
   let count = list.len();
-  if count == 0 || list.get(0).into().parent().is_some_and(|it| it.kind() == SyntaxKind::BaseList) {
+  if count == 0 {
+    return false;
+  }
+  let first: Node<'a> = list.get(0).into();
+  if !first.tree.has_directives
+    || first.parent().is_some_and(|it| it.kind() == SyntaxKind::BaseList)
+  {
     return false;
   }
   if (starting_index..count).any(|x| list.get(x).into().leading_trivia().any_directive()) {

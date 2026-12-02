@@ -6,7 +6,9 @@ publish = false
 
 [dependencies]
 serde_json = "1"
-tidy = { path = "../../crates/tidy", default-features = false, features = ["csharp"] }
+tidy = { path = "../../crates/tidy", default-features = false, features = [
+  "csharp",
+] }
 
 [profile.release]
 codegen-units = 1

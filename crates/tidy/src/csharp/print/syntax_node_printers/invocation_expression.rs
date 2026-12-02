@@ -196,7 +196,8 @@ pub(crate) fn print_member_chain<'a>(node: Node<'a>, c: &mut Context<'a>) {
     })
   }
 }
-/// HasCommentOrDirectiveBefore: a comment or directive before the `.` or `?` of an access, or a comment after the
+
+/// `HasCommentOrDirectiveBefore`: a comment or directive before the `.` or `?` of an access, or a comment after the
 /// token before it.
 fn has_comment_or_directive_before(node: Node<'_>) -> bool {
   let kind = node.kind();

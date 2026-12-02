@@ -69,7 +69,7 @@ async function setup() {
     ).trim() !== "";
   let model =
     (await $`sysctl -n machdep.cpu.brand_string`.nothrow().text()).trim() ||
-    cpus()[0].model;
+    cpus()[0].model.trim();
   let system =
     process.platform === "darwin"
       ? `macOS ${(await $`sw_vers -productVersion`.text()).trim()}`

@@ -4,9 +4,10 @@ import { $ } from "bun";
 import { mkdirSync } from "node:fs";
 import { cpus, release } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { format } from "../crates/tidy_napi/index.js";
 
-let root = new URL("..", import.meta.url).pathname;
+let root = fileURLToPath(new URL("..", import.meta.url));
 
 /**
  * A part of the results: a heading, a line about its corpus, and a table with a

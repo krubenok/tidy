@@ -98,6 +98,10 @@ run = "bun bench/run.ts"
 description = "Compare tidy's parsers with Rust crates: mise run bench:parse -- [--runs <n>] [--only <language,...>] [--rejects] [<corpus>]"
 run = "bun bench/parse.ts"
 
+[tasks."bench:csharp"]
+description = "Compare tidy's C# formatter with CSharpier's in memory, with .NET 10: mise run bench:csharp -- [--runs <n>] [--threads <n,...>] [<corpus>]"
+run = "bun bench/csharp.ts"
+
 [tasks."bench:ab"]
 description = "Time the working tree against a git revision: mise run bench:ab -- [--rev <rev>] <dir>..."
 run = "bun bench/ab.ts"

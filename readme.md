@@ -127,7 +127,7 @@ Every tool checks every file of each corpus, using all cores, on an M1 Max. Time
 | INI             |     75 | **3.7 ms** |         |          |          |    147 ms |
 | **All but XML** | 12,071 | **280 ms** |  569 ms | 1,232 ms | 3,474 ms | 18,548 ms |
 
-C# is benched apart, on another machine: on 8,538 files of seven C# repositories, tidy checks them in 849 ms, CSharpier in 33.9 s and `dotnet format whitespace` in 35.5 s, on an AMD EPYC 7763 with 16 threads. See [`bench/results/format/csharp.md`](https://github.com/lukeed/tidy/blob/main/bench/results/format/csharp.md).
+C# is benched apart, on another machine: on 8,538 files of seven C# repositories, tidy checks them in 849 ms, CSharpier in 33.9 s and `dotnet format whitespace` in 35.5 s, on an AMD EPYC 7763 with 16 threads. See [`bench/results/format/csharp.md`](https://github.com/lukeed/tidy/blob/main/bench/results/format/csharp.md). Much of that gap is outside the formatters: with the files already in memory, and .NET warmed up, tidy formats them 7x as fast as CSharpier on one thread, and 12.8x on 16. See [`bench/results/format/csharp-memory.md`](https://github.com/lukeed/tidy/blob/main/bench/results/format/csharp-memory.md).
 
 With embedded code formatted too, the gap grows: on all but XML, tidy takes 286 ms, bun fmt 609 ms, oxfmt 2.4 s, and Prettier 30.9 s.
 

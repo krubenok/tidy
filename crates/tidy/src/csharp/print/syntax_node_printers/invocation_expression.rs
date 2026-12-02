@@ -209,8 +209,9 @@ fn has_comment_or_directive_before(node: Node<'_>) -> bool {
   } else {
     return false;
   };
-  token.leading_trivia().iter().any(|it| it.is_directive() || it.is_comment())
-    || token.previous_token().trailing_trivia().any_comment()
+  (token.has_leading_non_ws()
+    && token.leading_trivia().iter().any(|it| it.is_directive() || it.is_comment()))
+    || token.previous_token().has_trailing_comment()
 }
 
 /// Writes the doc of a node of a chain: in place, or its piece.

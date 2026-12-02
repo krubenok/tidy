@@ -844,7 +844,7 @@ impl<'t> TriviaList<'t> {
 
   /// Whether any is a directive.
   pub fn any_directive(self) -> bool {
-    self.iter().any(Trivia::is_directive)
+    self.tree.has_directives && self.iter().any(Trivia::is_directive)
   }
 
   /// Whether any is a comment.

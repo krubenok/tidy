@@ -2,11 +2,13 @@
 resolver = "3"
 members = ["crates/tidy", "crates/tidy_napi", "crates/tidy_wasm"]
 exclude = [
+  "bench/csharp",
   "bench/css",
   "bench/dprint",
   "bench/parse",
   "bench/walk",
   "tests/oracle/astro",
+  "tests/oracle/csharp",
   "tests/oracle/doc",
   "tests/oracle/dockerfile",
   "tests/oracle/meaning",

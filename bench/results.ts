@@ -4,9 +4,10 @@ import { $ } from "bun";
 import { mkdirSync } from "node:fs";
 import { cpus, release } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { format } from "../crates/tidy_napi/index.js";
 
-let root = new URL("..", import.meta.url).pathname;
+let root = fileURLToPath(new URL("..", import.meta.url));
 
 /**
  * A part of the results: a heading, a line about its corpus, and a table with a
@@ -68,7 +69,7 @@ async function setup() {
     ).trim() !== "";
   let model =
     (await $`sysctl -n machdep.cpu.brand_string`.nothrow().text()).trim() ||
-    cpus()[0].model;
+    cpus()[0].model.trim();
   let system =
     process.platform === "darwin"
       ? `macOS ${(await $`sw_vers -productVersion`.text()).trim()}`
@@ -88,6 +89,7 @@ export function language(name: string) {
     markdown: "Markdown",
     dockerfile: "Dockerfiles",
     graphql: "GraphQL",
+    csharp: "C#",
     vue: "Vue",
     astro: "Astro",
     pages: "HTML pages",

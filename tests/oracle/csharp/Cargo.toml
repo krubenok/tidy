@@ -1,0 +1,10 @@
+[package]
+name = "csharp-oracle"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tidy = { path = "../../../crates/tidy", default-features = false, features = [
+  "csharp",
+] }

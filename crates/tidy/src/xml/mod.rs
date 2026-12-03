@@ -210,8 +210,8 @@ pub struct Options {
   /// Prettier's `embeddedLanguageFormatting`: `"auto"` if true, `"off"` if false. Off, scripts and style sheets stay
   /// as they are written.
   pub format_embedded: bool,
-  /// The ignore directive, Prettier's `prettier-ignore` by default. The content of an element between
-  /// `<!-- name-start -->` and `<!-- name-end -->` prints as it is written.
+  /// The ignore directive, Prettier's `prettier-ignore` by default. The node after `<!-- name -->`, and the content of
+  /// an element between `<!-- name-start -->` and `<!-- name-end -->`, print as they are written.
   pub ignore: String,
   /// How tidy formats scripts, inside the width and indent of the document.
   #[cfg(feature = "js")]
@@ -263,9 +263,10 @@ impl Formatter {
     options: &Options,
     embed: &mut dyn Embed,
   ) -> Result<&str, Error> {
+    let given = text;
     let (bom, text) = crate::without_bom(text);
     let embed = if options.format_embedded { embed } else { &mut crate::embed::Verbatim };
-    self.format_text(text, options, embed)?;
+    self.format_text(text, options, embed).map_err(|error| crate::located(error, given, true))?;
     Ok(crate::with_bom(bom, &mut self.output))
   }
 
@@ -300,6 +301,10 @@ impl Formatter {
     let ignore =
       (format!("<!-- {}-start -->", options.ignore), format!("<!-- {}-end -->", options.ignore));
     let has_ignored_ranges = text.contains(&ignore.0);
+    let ignored = match text.contains(options.ignore.as_str()) {
+      true => print::ignored_items(&self.tree, &text, &options.ignore),
+      false => Vec::new(),
+    };
     #[cfg(feature = "js")]
     let scripts = crate::js::Options {
       sort_imports: crate::js::sort_imports::in_markup(options.js.sort_imports.as_ref(), false),
@@ -314,6 +319,7 @@ impl Formatter {
       stack,
       has_ignored_ranges,
       ignore: (&ignore.0, &ignore.1),
+      ignored: &ignored,
       #[cfg(feature = "js")]
       scripts: &scripts,
       #[cfg(not(feature = "js"))]

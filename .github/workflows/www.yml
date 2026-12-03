@@ -24,6 +24,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+  # A task gets only its own tools and the job's install_args, never all of mise.toml.
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
 
 jobs:
   deploy:
@@ -38,9 +40,10 @@ jobs:
           persist-credentials: false
       # The job publishes, so it restores no cache: a poisoned entry would
       # otherwise reach the site. The crates build cold each time.
-      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install_args: rust bun
+          version: 2026.12.0
+          install_args: rust mr-boxington bun
           cache: false
       # The playground is the tidy crate as wasm, so the build needs the target.
       - run: rustup target add wasm32-unknown-unknown

@@ -1,6 +1,8 @@
 //! The options of every language, and a formatter that takes any of them. Each language can also be formatted on its
 //! own, with its own options: `tidy::css::format(text, &options.css, embed)`.
 
+#[cfg(feature = "astro")]
+use crate::astro;
 use crate::embed::Embed;
 #[cfg(feature = "js")]
 use crate::js;
@@ -32,6 +34,9 @@ pub enum Language {
   Csharp,
   #[cfg(feature = "js")]
   Js(js::Dialect),
+  /// Astro components, as prettier-plugin-astro formats them.
+  #[cfg(feature = "astro")]
+  Astro,
 }
 
 impl Language {
@@ -45,6 +50,10 @@ impl Language {
   /// assert_eq!(Language::hint("cobol"), None);
   /// ```
   pub fn hint(name: &str) -> Option<Language> {
+    #[cfg(feature = "astro")]
+    if name == "astro" {
+      return Some(Language::Astro);
+    }
     let parser = crate::languages::parser(name).or_else(|| crate::embed::own(name));
     let named = parser.and_then(|parser| match parser {
       #[cfg(feature = "js")]
@@ -116,6 +125,8 @@ impl Language {
     }
     let extension = path.rsplit_once('.')?.1.to_ascii_lowercase();
     match extension.as_str() {
+      #[cfg(feature = "astro")]
+      "astro" => Some(Language::Astro),
       "html" | "htm" | "xht" | "xhtml" => Some(Language::Html),
       "vue" => Some(Language::Vue),
       "mjml" => Some(Language::Mjml),
@@ -149,6 +160,9 @@ pub struct Options {
   /// languages, where the host's width and indent apply.
   #[cfg(feature = "js")]
   pub js: js::Options,
+  /// For Astro components. Their scripts and expressions take `js`, with Astro's width and indent.
+  #[cfg(feature = "astro")]
+  pub astro: astro::Options,
 }
 
 impl Default for Options {
@@ -170,6 +184,8 @@ impl Default for Options {
       csharp: crate::csharp::Options::default(),
       #[cfg(feature = "js")]
       js: js::Options::default(),
+      #[cfg(feature = "astro")]
+      astro: astro::Options::default(),
     }
   }
 }
@@ -203,6 +219,8 @@ impl Options {
     shared.csharp(&mut self.csharp);
     #[cfg(feature = "js")]
     shared.js(&mut self.js);
+    #[cfg(feature = "astro")]
+    shared.astro(&mut self.astro);
   }
 }
 
@@ -215,7 +233,7 @@ pub struct Shared {
   /// Indent with tabs.
   pub tabs: Option<bool>,
   pub eol: Option<doc::Eol>,
-  /// HTML, Vue, Handlebars and XML.
+  /// HTML, Vue, Handlebars, Astro and XML.
   pub whitespace: Option<Whitespace>,
   /// Prefer single quotes: Handlebars, style sheets, JSON5 and scripts.
   pub single_quote: Option<bool>,
@@ -223,9 +241,9 @@ pub struct Shared {
   pub trailing_comma: Option<bool>,
   /// Spaces inside the braces of an object on one line: JSON, YAML's flow mappings and scripts.
   pub bracket_spacing: Option<bool>,
-  /// HTML, Vue, XML and JSX.
+  /// HTML, Vue, Astro, XML and JSX.
   pub bracket_same_line: Option<bool>,
-  /// HTML, Vue, XML and JSX.
+  /// HTML, Vue, Astro, XML and JSX.
   pub single_attribute_per_line: Option<bool>,
   /// The ignore directive.
   pub ignore: Option<String>,
@@ -370,6 +388,19 @@ impl Shared {
     }
   }
 
+  #[cfg(feature = "astro")]
+  pub fn astro(&self, options: &mut astro::Options) {
+    set(&mut options.width, self.width);
+    set(&mut options.tab_width, self.indent);
+    set(&mut options.tabs, self.tabs);
+    set(&mut options.eol, self.eol);
+    set(&mut options.whitespace, self.whitespace);
+    set(&mut options.bracket_same_line, self.bracket_same_line);
+    set(&mut options.single_attribute_per_line, self.single_attribute_per_line);
+    set(&mut options.ignore, self.ignore.clone());
+    set(&mut options.format_embedded, self.format_embedded);
+  }
+
   pub fn xml(&self, options: &mut xml::Options) {
     set(&mut options.width, self.width);
     set(&mut options.tab_width, self.indent);
@@ -424,6 +455,8 @@ pub struct Formatter {
   csharp: crate::csharp::Formatter,
   #[cfg(feature = "js")]
   js: js::Formatter,
+  #[cfg(feature = "astro")]
+  astro: astro::Formatter,
   markdown: String,
 }
 
@@ -485,6 +518,11 @@ impl Formatter {
         let (wrap, whitespace) = (options.markdown.wrap, options.html.whitespace);
         let options = js::Options { dialect, wrap, whitespace, ..options.js.clone() };
         self.js.format(text, path.unwrap_or_default(), &options)
+      }
+      #[cfg(feature = "astro")]
+      Language::Astro => {
+        let options = astro::Options { js: options.js.clone(), ..options.astro.clone() };
+        self.astro.format(text, &options, embed)
       }
       Language::Xml => {
         #[cfg(feature = "js")]

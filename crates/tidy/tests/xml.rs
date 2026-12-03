@@ -73,3 +73,67 @@ fn takes_another_ignore_directive() {
     "<a>\n  <!-- tidy-ignore-start -->\n  <b   c=\"d\"   />\n  <!-- tidy-ignore-end -->\n  <!-- prettier-ignore-start -->\n  <e f=\"g\" />\n  <!-- prettier-ignore-end -->\n</a>\n"
   );
 }
+
+#[test]
+fn keeps_the_node_after_an_ignore_comment() {
+  let strict = Options::default();
+  let ignore = Options { whitespace: Whitespace::Ignore, ..Options::default() };
+  let tidy = Options { ignore: "tidy-ignore".into(), ..Options::default() };
+  let cases = [
+    (
+      &strict,
+      "<!-- prettier-ignore -->\n<svg><g><rect/><rect/></g></svg>\n",
+      "<!-- prettier-ignore -->\n<svg><g><rect/><rect/></g></svg>\n",
+    ),
+    (
+      &strict,
+      "<a>\n  <!-- prettier-ignore -->\n  <b   c=\"d\"/>\n  <e   f=\"g\"/>\n</a>\n",
+      "<a>\n  <!-- prettier-ignore -->\n  <b   c=\"d\"/>\n  <e f=\"g\" />\n</a>\n",
+    ),
+    (
+      &ignore,
+      "<a><!-- prettier-ignore --><b>\n    <c/>   </b><e   f=\"g\"/><!-- prettier-ignore -->x   y</a>\n",
+      "<a>\n  <!-- prettier-ignore -->\n  <b>\n    <c/>   </b>\n  <e f=\"g\" />\n  <!-- prettier-ignore -->\n  x   y\n</a>\n",
+    ),
+    (
+      &strict,
+      "<a><!-- prettier-ignore format --><b/><!-- prettier-ignore lint --><b/></a>\n",
+      "<a><!-- prettier-ignore format --><b/><!-- prettier-ignore lint --><b /></a>\n",
+    ),
+    (
+      &strict,
+      "<a><!-- prettier-ignore-start --><b/></a>\n",
+      "<a><!-- prettier-ignore-start --><b /></a>\n",
+    ),
+    (
+      &tidy,
+      "<a><!-- tidy-ignore --><b/><!-- prettier-ignore --><b/></a>\n",
+      "<a><!-- tidy-ignore --><b/><!-- prettier-ignore --><b /></a>\n",
+    ),
+  ];
+  for (options, input, expected) in cases {
+    assert_eq!(format(input, options, &mut Verbatim).unwrap(), expected, "{input}");
+  }
+}
+
+#[test]
+fn keeps_the_internal_subset_of_a_doctype() {
+  let cases = [
+    (
+      "<?xml version=\"1.0\"?>\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\" [\n\t<!ENTITY ns_flows \"http://ns.adobe.com/Flows/1.0/\">\n]>\n<svg xmlns:x=\"&ns_flows;\"><rect/></svg>\n",
+      "<?xml version=\"1.0\" ?>\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\"\n  \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\" [\n\t<!ENTITY ns_flows \"http://ns.adobe.com/Flows/1.0/\">\n]>\n<svg xmlns:x=\"&ns_flows;\"><rect /></svg>\n",
+    ),
+    (
+      "<!DOCTYPE a [<!ENTITY b \"x]>y\"><!-- ] > --><?pi ]?>%c;]><a>&b;</a>\n",
+      "<!DOCTYPE a [<!ENTITY b \"x]>y\"><!-- ] > --><?pi ]?>%c;]>\n<a>&b;</a>\n",
+    ),
+    ("<!DOCTYPE a SYSTEM \"a.dtd\"  [ ]  ><a/>\n", "<!DOCTYPE a SYSTEM \"a.dtd\" [ ]>\n<a />\n"),
+  ];
+  for (input, expected) in cases {
+    assert_eq!(format(input, &Options::default(), &mut Verbatim).unwrap(), expected, "{input}");
+  }
+  for input in ["<!DOCTYPE a [<!ENTITY b \"x\">\n<a/>\n", "<!DOCTYPE a [ x ]><a/>\n", "<a [b]/>\n"]
+  {
+    assert!(format(input, &Options::default(), &mut Verbatim).is_err(), "{input}");
+  }
+}

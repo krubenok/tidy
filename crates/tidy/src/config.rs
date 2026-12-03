@@ -47,6 +47,23 @@ pub struct Config {
   pub csharp: Shared,
   #[cfg(feature = "js")]
   pub js: Js,
+  #[cfg(feature = "astro")]
+  pub astro: Astro,
+}
+
+/// prettier-plugin-astro's options.
+#[cfg(feature = "astro")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Astro {
+  pub shared: Shared,
+  /// `shorthand`: the plugin's `astroAllowShorthand`.
+  pub shorthand: Option<bool>,
+  /// `frontMatter`: false is the plugin's `astroSkipFrontmatter`.
+  pub front_matter: Option<bool>,
+  /// `compress`: the plugin's `astroCompressHTML`.
+  pub compress: Option<crate::astro::Compress>,
+  /// `indentBlocks`: whether the content of a top-level `<script>` and `<style>` is indented, as in Vue.
+  pub indent_blocks: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -177,14 +194,19 @@ pub struct Xml {
 impl Config {
   /// Reads the config file at `path`, TOML if its name ends with `.toml`, and JSON otherwise.
   pub fn read(path: &Path) -> Result<Config, String> {
+    Config::read_as(path, path)
+  }
+
+  /// Reads the config file at `path`, which its errors call `name`.
+  fn read_as(path: &Path, name: &Path) -> Result<Config, String> {
     let text =
-      std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+      std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", name.display()))?;
     let toml = path.extension().is_some_and(|extension| extension == "toml");
     let value = value(&text, toml).map_err(|error| {
       let separator = if matches!(error, crate::Error::Syntax { .. }) { ":" } else { ": " };
-      format!("{}{separator}{}", path.display(), describe(&text, error))
+      format!("{}{separator}{}", name.display(), describe(&text, error))
     })?;
-    Config::from_value(&value).map_err(|error| format!("{}: {error}", path.display()))
+    Config::from_value(&value).map_err(|error| format!("{}: {error}", name.display()))
   }
 
   /// Reads a config from the text of a JSON file, which may have comments and trailing commas.
@@ -218,6 +240,8 @@ impl Config {
         "csharp" => config.csharp = shared_only(section("csharp")?, "csharp")?,
         #[cfg(feature = "js")]
         "js" => config.js = js(section("js")?)?,
+        #[cfg(feature = "astro")]
+        "astro" => config.astro = astro(section("astro")?)?,
         "yaml" => config.yaml = yaml(section("yaml")?)?,
         "xml" => config.xml = xml(section("xml")?)?,
         "markdown" => config.markdown = markdown(section("markdown")?)?,
@@ -260,6 +284,14 @@ impl Config {
     self.csharp.csharp(&mut options.csharp);
     #[cfg(feature = "js")]
     self.js.apply(&mut options.js);
+    #[cfg(feature = "astro")]
+    {
+      self.astro.shared.astro(&mut options.astro);
+      options.astro.shorthand = self.astro.shorthand.or(options.astro.shorthand);
+      set(&mut options.astro.front_matter, self.astro.front_matter);
+      set(&mut options.astro.compress, self.astro.compress);
+      set(&mut options.astro.indent_blocks, self.astro.indent_blocks);
+    }
     self.yaml.shared.yaml(&mut options.yaml);
     set(&mut options.yaml.wrap, self.yaml.wrap);
     self.xml.shared.xml(&mut options.xml);
@@ -400,6 +432,32 @@ fn object_wrap(value: &Value, name: &str) -> Result<json::ObjectWrap, String> {
     "collapse" => json::ObjectWrap::Collapse,
     _ => return Err(format!("`{name}` must be \"preserve\" or \"collapse\"")),
   })
+}
+
+#[cfg(feature = "astro")]
+fn astro(map: &Map<String, Value>) -> Result<Astro, String> {
+  use crate::astro::Compress;
+  let mut astro = Astro::default();
+  for (key, value) in map {
+    let name = format!("astro.{key}");
+    match key.as_str() {
+      "shorthand" if value.is_null() => astro.shorthand = None,
+      "shorthand" => astro.shorthand = Some(flag(value, &name)?),
+      "frontMatter" => astro.front_matter = Some(flag(value, &name)?),
+      "indentBlocks" => astro.indent_blocks = Some(flag(value, &name)?),
+      "compress" => {
+        astro.compress = Some(match text(value, &name)? {
+          "jsx" => Compress::Jsx,
+          "html" => Compress::Html,
+          "none" => Compress::None,
+          _ => return Err(format!("`{name}` must be \"jsx\", \"html\" or \"none\"")),
+        })
+      }
+      _ if shared(&mut astro.shared, key, value, "astro")? => {}
+      _ => return Err(format!("unknown option `{name}`")),
+    }
+  }
+  Ok(astro)
 }
 
 #[cfg(feature = "js")]
@@ -753,6 +811,11 @@ impl Resolver {
     options
   }
 
+  /// `path` from the folder that relative paths are in, as errors name it.
+  fn shown(&self, path: &Path) -> PathBuf {
+    path.strip_prefix(&self.cwd).map_or_else(|_| path.to_owned(), Path::to_owned)
+  }
+
   /// `path` from the root, without `.` and `..`, as Node's `path.resolve` gives it.
   fn absolute(&self, path: &Path) -> PathBuf {
     let mut absolute = PathBuf::new();
@@ -783,7 +846,7 @@ impl Resolver {
     let listing = listing.unwrap_or_else(|| look(dir));
     let mut folder = Folder { editors: Vec::new(), config: parent.config.clone() };
     let editor = match listing.editorconfig {
-      true => editor(&dir.join(".editorconfig"))?,
+      true => editor(&dir.join(".editorconfig"), &self.shown(&dir.join(".editorconfig")))?,
       false => None,
     };
     match editor {
@@ -799,10 +862,11 @@ impl Resolver {
       if let Some((_, other)) = names.next() {
         return Err(format!(
           "{}: more than one config in this folder, with {other}",
-          dir.join(name).display()
+          self.shown(&dir.join(name)).display()
         ));
       }
-      folder.config = Some(Arc::new(Config::read(&dir.join(name))?));
+      let path = dir.join(name);
+      folder.config = Some(Arc::new(Config::read_as(&path, &self.shown(&path))?));
     }
     let folder = Arc::new(folder);
     self
@@ -825,16 +889,16 @@ fn look(dir: &Path) -> Listing {
   listing
 }
 
-fn editor(path: &Path) -> Result<Option<Arc<Editor>>, String> {
+fn editor(path: &Path, name: &Path) -> Result<Option<Arc<Editor>>, String> {
   match ec4rs::ConfigFile::open(path) {
     Err(ec4rs::ParseError::Io(_)) => Ok(None),
-    Err(error) => Err(format!("{}: {error}", path.display())),
+    Err(error) => Err(format!("{}: {error}", name.display())),
     Ok(mut file) => {
       let is_root = file.reader.is_root;
       let sections = file
         .by_ref()
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+        .map_err(|error| format!("{}: {error}", name.display()))?;
       Ok(Some(Arc::new(Editor { is_root, sections })))
     }
   }

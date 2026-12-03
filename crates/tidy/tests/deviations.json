@@ -2279,6 +2279,35 @@
     ]
   },
   {
+    "id": "html-svg-text-xml-space-preserve",
+    "rows": [
+      {
+        "parsers": [
+          "html"
+        ],
+        "input": "<svg><text xml:space=\"preserve\">two  spaces</text></svg>\n",
+        "prettier": "<svg><text xml:space=\"preserve\">two spaces</text></svg>\n",
+        "tidy": "<svg><text xml:space=\"preserve\">two  spaces</text></svg>\n"
+      },
+      {
+        "parsers": [
+          "html"
+        ],
+        "input": "<svg xml:space=\"preserve\"><text x=\"0\">a  <tspan>b  c</tspan>  d</text></svg>\n",
+        "prettier": "<svg xml:space=\"preserve\">\n  <text x=\"0\">\n    a\n    <tspan>b c</tspan>\n    d\n  </text>\n</svg>\n",
+        "tidy": "<svg xml:space=\"preserve\">\n  <text x=\"0\">a  <tspan>b  c</tspan>  d</text>\n</svg>\n"
+      },
+      {
+        "parsers": [
+          "html"
+        ],
+        "input": "<svg><text xml:space=\"preserve\">\n  line  one\n  <tspan>two</tspan>\n</text></svg>\n",
+        "prettier": "<svg>\n  <text xml:space=\"preserve\">\n    line one\n    <tspan>two</tspan>\n  </text>\n</svg>\n",
+        "tidy": "<svg>\n  <text xml:space=\"preserve\">\n  line  one\n  <tspan>two</tspan>\n</text>\n</svg>\n"
+      }
+    ]
+  },
+  {
     "id": "xml-embed-by-name",
     "rows": [
       {
@@ -2341,6 +2370,40 @@
         "prettier": "<a>\n  <b></b>\n  <c>x</c>\n</a>\n",
         "tidy": "<a>\n  <b> </b>\n  <c> x </c>\n</a>\n",
         "whitespace": "ignore"
+      }
+    ]
+  },
+  {
+    "id": "xml-doctype-internal-subset",
+    "rows": [
+      {
+        "parsers": [
+          "xml"
+        ],
+        "input": "<!DOCTYPE svg [\n  <!ENTITY ns \"http://ns.adobe.com/Flows/1.0/\">\n]>\n<svg xmlns:x=\"&ns;\"><rect/></svg>\n",
+        "prettier": "ERROR: SyntaxError: unexpected character: ->[<- at offset: 14, skipped 1 characters. (1:15)",
+        "tidy": "<!DOCTYPE svg [\n  <!ENTITY ns \"http://ns.adobe.com/Flows/1.0/\">\n]>\n<svg xmlns:x=\"&ns;\"><rect /></svg>\n"
+      }
+    ]
+  },
+  {
+    "id": "xml-ignore-next-node",
+    "rows": [
+      {
+        "parsers": [
+          "xml"
+        ],
+        "input": "<!-- prettier-ignore -->\n<svg><g><rect/><rect/></g></svg>\n",
+        "prettier": "<!-- prettier-ignore -->\n<svg><g><rect /><rect /></g></svg>\n",
+        "tidy": "<!-- prettier-ignore -->\n<svg><g><rect/><rect/></g></svg>\n"
+      },
+      {
+        "parsers": [
+          "xml"
+        ],
+        "input": "<a>\n  <!-- prettier-ignore -->\n  <b   c=\"d\"/>\n  <e   f=\"g\"/>\n</a>\n",
+        "prettier": "<a>\n  <!-- prettier-ignore -->\n  <b c=\"d\" />\n  <e f=\"g\" />\n</a>\n",
+        "tidy": "<a>\n  <!-- prettier-ignore -->\n  <b   c=\"d\"/>\n  <e f=\"g\" />\n</a>\n"
       }
     ]
   },
@@ -2746,6 +2809,32 @@
         "input": "1 as /*\ncomment\n*/const;\n",
         "prettier": "1 as const /*\ncomment\n*/;\n",
         "tidy": "1 as /*\ncomment\n*/ const;\n"
+      }
+    ]
+  },
+  {
+    "id": "astro-sass-kept",
+    "rows": [
+      {
+        "parsers": [
+          "astro"
+        ],
+        "input": "<style lang=\"sass\">\n$color: red\nh1\n    color: $color\n</style>\n",
+        "prettier": "<style lang=\"sass\">\n  $color: red\n  h1\n    color: $color\n</style>\n",
+        "tidy": "<style lang=\"sass\">\n$color: red\nh1\n    color: $color\n</style>\n"
+      }
+    ]
+  },
+  {
+    "id": "astro-unclosed-comment",
+    "rows": [
+      {
+        "parsers": [
+          "astro"
+        ],
+        "input": "<!-- note\n<p>a</p>\n",
+        "prettier": "\n",
+        "tidy": "!error Unterminated comment"
       }
     ]
   }

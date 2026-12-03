@@ -91,6 +91,7 @@ export function language(name: string) {
     graphql: "GraphQL",
     csharp: "C#",
     vue: "Vue",
+    astro: "Astro",
     pages: "HTML pages",
     all: "all corpora",
     "all-but-xml": "all corpora but XML",

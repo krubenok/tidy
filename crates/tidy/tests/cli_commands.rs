@@ -42,12 +42,13 @@ fn stderr(output: &Output) -> String {
 }
 
 /// The names the help lists for `--lang`: those of code fences, and extensions.
-const LANGUAGES: [&str; 23] = [
+const LANGUAGES: [&str; 24] = [
   "css",
   "scss",
   "less",
   "html",
   "vue",
+  "astro",
   "mjml",
   "hbs",
   "tempura",
@@ -118,6 +119,48 @@ fn up_and_check_list_everything_they_take() {
     }
     assert!(help.contains(&format!("tidy {command} --stdin --lang ts")), "{help}");
     assert!(help.lines().all(|line| line.len() <= 100), "no long lines: {help}");
+  }
+}
+
+#[test]
+fn reports_a_broken_config_once() {
+  let config = r#"{ "vue": { "indentBlocks": 3 } }"#;
+  let files = [("tidy.json", config), ("a.vue", "<p>a</p>\n"), ("b.astro", "<p>b</p>\n")];
+  let folder = Folder::new("broken-config", &files);
+  let output = tidy(&["check", "."], &folder.0);
+  assert_eq!(output.status.code(), Some(2));
+  assert_eq!(stderr(&output), "tidy: tidy.json: `vue.indentBlocks` must be true or false\n");
+}
+
+#[test]
+fn reports_errors_where_they_are_whatever_the_line_breaks() {
+  let cases = [
+    ("astro", "<a>\n<b>\n<c>\n</e>\n", "4:1"),
+    ("yaml", "a: 1\nb: 2\nc: [\n", "4:1"),
+    ("graphql", "query {\n  a\n  b(\n}\n", "4:1"),
+    ("json", "{\n  \"a\": 1,\n  \"b\": ]\n}\n", "3:8"),
+    ("css", "a {\n  color: red;\n}\n}\n", "4:1"),
+    ("html", "<div>\n<p>\n</span </div>\n", "3:8"),
+    ("xml", "<a>\n<b>\n</c>\n", "4:1"),
+    ("toml", "a = 1\nb = 2\nc = = 3\n", "3:5"),
+    ("hbs", "<p>\n{{#if a}}\nx\n{{/each}}\n", "4:1"),
+    ("ts", "let a = ;\n", "1:9"),
+  ];
+  let mut files = Vec::new();
+  for (extension, text, _) in cases {
+    files.push((format!("lf.{extension}"), text.to_owned()));
+    files.push((format!("crlf.{extension}"), text.replace('\n', "\r\n")));
+    files.push((format!("bom.{extension}"), format!("\u{FEFF}{text}")));
+  }
+  let files: Vec<(&str, &str)> =
+    files.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect();
+  let folder = Folder::new("error-places", &files);
+  let said = stderr(&tidy(&["check"], &folder.0));
+  for (extension, _, place) in cases {
+    for kind in ["lf", "crlf", "bom"] {
+      let line = format!("tidy: {kind}.{extension}:{place}:");
+      assert!(said.lines().any(|it| it.starts_with(&line)), "{line} in\n{said}");
+    }
   }
 }
 

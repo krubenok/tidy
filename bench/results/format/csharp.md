@@ -1,20 +1,17 @@
 # Formatters: C#
 
-8538 files, 73.7 MiB. The CLI times include process startup and file I/O. Each tool checks every file. A time is the
-mean of 10 runs, or 3 for CSharpier and dotnet format.
+9863 files, 85.5 MB. Each tool checks every file. A time is the mean of 10 runs in each order, or 3 for Prettier.
 
-| Tool            |      Time | Against tidy |
-| --------------- | --------: | -----------: |
-| tidy            |    849 ms |        1.00x |
-| tidy (1 thread) |  6,382 ms |        7.52x |
-| csharpier       | 33,921 ms |       39.96x |
-| dotnet format   | 35,467 ms |       41.78x |
-
-`dotnet format whitespace` only fixes whitespace, and keeps line breaks where they are: it does less than the others.
+| Tool            |       Time | Against tidy |
+| --------------- | ---------: | -----------: |
+| tidy            |   307.9 ms |        1.00x |
+| tidy (1 thread) |  1876.4 ms |        6.09x |
+| dotnet format   | 13494.9 ms |       43.82x |
+| csharpier       | 32501.7 ms |      105.54x |
 
 ## Setup
 
-- Date: 2026-11-26
-- Commit: a7827cf
-- Machine: AMD EPYC 7763, 16 threads, Windows 11
-- Tools: tidy at the commit above, CSharpier 1.4.1, dotnet format 11.0.100
+- Date: 2026-12-02
+- Commit: b1d8687
+- Machine: Apple M1 Max, 10 cores, macOS 15.7.9
+- Tools: tidy at the commit above, dotnet format 10.0.404, CSharpier 1.4.2

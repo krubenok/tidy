@@ -280,7 +280,7 @@ Covers `.ini`, `.cfg`, `.editorconfig`, `.npmrc`, `.gitconfig` and the rest.
 | ------------------- | ------- | ------- | ---------------------- |
 | `spaceAroundEquals` | boolean | `true`  | `iniSpaceAroundEquals` |
 
-### `html`, `css`, `graphql`
+### `html`, `css`, `graphql`, `csharp`
 
 Shared options only. `css` covers SCSS, Less and Sass.
 

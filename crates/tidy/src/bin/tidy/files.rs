@@ -184,17 +184,38 @@ fn walk(request: &Request, paths: Vec<PathBuf>, implicit: bool) -> Result<ExitCo
   let write = request.mode == Mode::Up;
   let gitignore = request.gitignore;
   let sources = &request.sources;
-  let wanted = |dir: &Path, name: &std::ffi::OsStr| {
-    Language::file(&name.to_string_lossy()).is_some()
-      || sources.resolver.as_ref().is_some_and(|resolver| {
-        // Queue config errors too, so the formatting callback reports them.
-        resolver.csharp_language(&dir.join(name)).map_or(true, |it| it.is_some())
-      })
+  if let Some(resolver) = &sources.resolver {
+    for path in &paths {
+      resolver.prime(path);
+    }
+  }
+  let wanted = |dir: &Path, name: &std::ffi::OsStr| match Language::file(&name.to_string_lossy()) {
+    Some(Language::Csharp) => sources.resolver.as_ref().is_none_or(|resolver| {
+      let ignored = if resolver.has_csharp_ignore() {
+        resolver.csharp_ignored(&dir.join(name), false, gitignore).unwrap_or(false)
+      } else {
+        Resolver::is_csharp_default_ignored_dir(dir)
+      };
+      !ignored
+        && (!resolver.has_csharp_custom_extensions()
+          || resolver.csharp_language(&dir.join(name)).map_or(true, |it| it.is_some()))
+    }),
+    Some(_) => true,
+    None => sources.resolver.as_ref().is_some_and(|resolver| {
+      if !resolver.has_csharp_custom_extensions() {
+        return false;
+      }
+      let path = dir.join(name);
+      // Queue config errors too, so the formatting callback reports them.
+      !resolver.csharp_ignored(&path, false, gitignore).unwrap_or(false)
+        && resolver.csharp_language(&path).map_or(true, |it| it.is_some())
+    }),
   };
   let unignore = |path: &Path, directory: bool| {
     sources.resolver.as_ref().is_some_and(|resolver| {
-      (directory || resolver.csharp_language(path).map_or(true, |it| it.is_some()))
-        && !resolver.csharp_ignored(path, directory, gitignore).unwrap_or(false)
+      resolver.has_csharp_ignore()
+        && (directory || resolver.csharp_language(path).map_or(true, |it| it.is_some()))
+        && resolver.csharp_unignored(path, directory).unwrap_or(false)
     })
   };
   let mut options = tidy::walk::Options {
@@ -211,7 +232,8 @@ fn walk(request: &Request, paths: Vec<PathBuf>, implicit: bool) -> Result<ExitCo
   }
   let listing = |dir: &Path, entries: &[tidy::walk::Entry]| {
     if let Some(resolver) = &sources.resolver {
-      let configs = entries.iter().filter(|entry| entry.kind == tidy::walk::Kind::File);
+      let configs =
+        entries.iter().filter(|entry| entry.kind == tidy::walk::Kind::File || entry.name == ".git");
       resolver.listing(dir, configs.map(|entry| entry.name));
     }
   };

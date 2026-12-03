@@ -25,6 +25,8 @@ use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
+#[cfg(feature = "csharp")]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// The names of a config file, in the order they are looked for.
@@ -823,6 +825,8 @@ fn text<'v>(value: &'v Value, name: &str) -> Result<&'v str, String> {
 
 // ───────────────────────────── files ─────────────────────────────
 
+type EditorCache = Mutex<FxHashMap<PathBuf, Result<Option<Arc<Editor>>, String>>>;
+
 /// Finds the options of each file from the config files around it. It looks at each folder once, so one resolver
 /// can serve a whole walk, from several threads.
 pub struct Resolver {
@@ -833,8 +837,14 @@ pub struct Resolver {
   folders: Mutex<FxHashMap<OsString, Arc<Folder>>>,
   /// The config files that a walk found in each folder, so that the resolver doesn't look for them again.
   listings: Mutex<FxHashMap<OsString, Listing>>,
+  /// Parsed `.editorconfig` files, so a listing check and folder build don't read one twice.
+  editors: EditorCache,
   #[cfg(feature = "csharp")]
   csharp: csharp::Files,
+  #[cfg(feature = "csharp")]
+  csharp_custom_extensions: AtomicBool,
+  #[cfg(all(feature = "csharp", feature = "walk"))]
+  csharp_ignore_files: AtomicBool,
 }
 
 /// What a resolver knows about a folder.
@@ -846,6 +856,8 @@ struct Folder {
   config: Option<Arc<Config>>,
   #[cfg(feature = "csharp")]
   csharp: csharp::Folder,
+  #[cfg(feature = "csharp")]
+  csharp_editor_formatter: bool,
 }
 
 /// The config files in a folder.
@@ -856,16 +868,20 @@ struct Listing {
   configs: u8,
   #[cfg(feature = "csharp")]
   csharp_configs: u8,
-  #[cfg(feature = "csharp")]
+  #[cfg(all(feature = "csharp", feature = "walk"))]
   csharp_ignore: bool,
-  #[cfg(feature = "csharp")]
+  #[cfg(all(feature = "csharp", feature = "walk"))]
   gitignore: bool,
+  #[cfg(all(feature = "csharp", feature = "walk"))]
+  git: bool,
 }
 
 /// An `.editorconfig` file.
 struct Editor {
   is_root: bool,
   sections: Vec<ec4rs::Section>,
+  #[cfg(feature = "csharp")]
+  has_csharpier_formatter: bool,
 }
 
 impl Default for Resolver {
@@ -875,8 +891,13 @@ impl Default for Resolver {
       cwd: std::env::current_dir().unwrap_or_default(),
       folders: Mutex::default(),
       listings: Mutex::default(),
+      editors: Mutex::default(),
       #[cfg(feature = "csharp")]
       csharp: csharp::Files::default(),
+      #[cfg(feature = "csharp")]
+      csharp_custom_extensions: AtomicBool::new(false),
+      #[cfg(all(feature = "csharp", feature = "walk"))]
+      csharp_ignore_files: AtomicBool::new(false),
     }
   }
 }
@@ -900,8 +921,38 @@ impl Resolver {
       #[cfg(feature = "csharp")]
       listing.csharp(name);
     }
-    let key = self.absolute(dir).into_os_string();
+    let dir = self.absolute(dir);
+    #[cfg(feature = "csharp")]
+    self.note_listing(&dir, listing);
+    let key = dir.into_os_string();
     self.listings.lock().unwrap_or_else(PoisonError::into_inner).insert(key, listing);
+  }
+
+  /// Notes ancestor configs above `path` before a walk starts, so fast paths know whether C# project files exist.
+  #[cfg(feature = "csharp")]
+  #[doc(hidden)]
+  pub fn prime(&self, path: &Path) {
+    if let Some(parent) = self.absolute(path).parent() {
+      let _ = self.folder(parent);
+    }
+  }
+
+  #[cfg(feature = "csharp")]
+  #[doc(hidden)]
+  pub fn has_csharp_custom_extensions(&self) -> bool {
+    self.csharp_custom_extensions.load(Ordering::Relaxed)
+  }
+
+  #[cfg(all(feature = "csharp", feature = "walk"))]
+  #[doc(hidden)]
+  pub fn has_csharp_ignore(&self) -> bool {
+    self.csharp_ignore_files.load(Ordering::Relaxed)
+  }
+
+  #[cfg(all(feature = "csharp", feature = "walk"))]
+  #[doc(hidden)]
+  pub fn is_csharp_default_ignored_dir(path: &Path) -> bool {
+    csharp::is_default_ignored_path(path)
   }
 
   /// The options of the file at `path`: defaults, then `.editorconfig` or CSharpier project config, then the
@@ -913,13 +964,23 @@ impl Resolver {
       None => Arc::default(),
     };
     let mut options = Options::default();
-    options.share(&editor_settings(&properties(&folder.editors, &path)));
+    let props = (!folder.editors.is_empty()).then(|| properties(&folder.editors, &path));
+    if let Some(props) = &props {
+      options.share(&editor_settings(props));
+    }
     #[cfg(feature = "csharp")]
-    if crate::Language::file(&path.to_string_lossy()).is_none_or(|it| it == crate::Language::Csharp)
-      && let Some(csharp) =
-        self.csharp.options(&folder.csharp, &path, &properties(&folder.editors, &path))?
+    if (folder.csharp.config.is_some() || props.is_some())
+      && crate::Language::file(&path.to_string_lossy())
+        .is_none_or(|it| it == crate::Language::Csharp)
     {
-      options.csharp = csharp;
+      let empty = HashMap::new();
+      if let Some(csharp) =
+        self
+          .csharp
+          .options(&folder.csharp, &path, props.as_ref().unwrap_or(&empty), |it| self.shown(it))?
+      {
+        options.csharp = csharp;
+      }
     }
     if let Some(config) = self.fixed.as_ref().or(folder.config.as_ref()) {
       config.apply(&mut options);
@@ -932,21 +993,33 @@ impl Resolver {
   #[cfg(feature = "csharp")]
   pub fn csharp_language(&self, path: &Path) -> Result<Option<crate::Language>, String> {
     let path = self.absolute(path);
-    if crate::csharp::is_generated_path(&path.to_string_lossy()) {
+    let name = path.to_string_lossy();
+    if crate::csharp::is_generated_path(&name) {
       return Ok(Some(crate::Language::Csharp));
     }
+    if crate::Language::file(&name).is_some_and(|it| it != crate::Language::Csharp) {
+      return Ok(None);
+    }
     let folder = self.folder(path.parent().unwrap_or(&path))?;
+    if folder.csharp.config.is_none() && !folder.csharp_editor_formatter {
+      return Ok(crate::Language::file(&name));
+    }
+    let props = if folder.csharp.config.is_none() && !folder.editors.is_empty() {
+      properties(&folder.editors, &path)
+    } else {
+      HashMap::new()
+    };
     Ok(
       self
         .csharp
-        .options(&folder.csharp, &path, &properties(&folder.editors, &path))?
+        .options(&folder.csharp, &path, &props, |it| self.shown(it))?
         .map(|_| crate::Language::Csharp),
     )
   }
 
   /// Whether CSharpier's nearest `.csharpierignore`, `.gitignore` files and default rules ignore `path`.
   /// `gitignore` controls only `.gitignore` files, not CSharpier's own ignores.
-  #[cfg(feature = "csharp")]
+  #[cfg(all(feature = "csharp", feature = "walk"))]
   pub fn csharp_ignored(
     &self,
     path: &Path,
@@ -955,7 +1028,16 @@ impl Resolver {
   ) -> Result<bool, String> {
     let path = self.absolute(path);
     let folder = self.folder(path.parent().unwrap_or(&path))?;
-    self.csharp.ignored(&folder.csharp, &path, directory, gitignore)
+    self.csharp.ignored(&folder.csharp, &path, directory, gitignore, |it| self.shown(it))
+  }
+
+  /// Whether the nearest `.csharpierignore` explicitly re-includes a gitignored entry.
+  #[cfg(all(feature = "csharp", feature = "walk"))]
+  #[doc(hidden)]
+  pub fn csharp_unignored(&self, path: &Path, directory: bool) -> Result<bool, String> {
+    let path = self.absolute(path);
+    let folder = self.folder(path.parent().unwrap_or(&path))?;
+    self.csharp.unignored(&folder.csharp, &path, directory, |it| self.shown(it))
   }
 
   /// The options of text with no path, such as stdin: Prettier's, then the fixed config, if there is one.
@@ -987,6 +1069,40 @@ impl Resolver {
     absolute
   }
 
+  fn read_editor(&self, path: &Path) -> Result<Option<Arc<Editor>>, String> {
+    if let Some(found) = self.editors.lock().unwrap_or_else(PoisonError::into_inner).get(path) {
+      return found.clone();
+    }
+    let loaded = editor(path, &self.shown(path));
+    let mut cache = self.editors.lock().unwrap_or_else(PoisonError::into_inner);
+    cache.entry(path.to_owned()).or_insert(loaded).clone()
+  }
+
+  #[cfg(feature = "csharp")]
+  fn note_listing(&self, dir: &Path, listing: Listing) {
+    if listing.csharp_configs != 0
+      && !self.csharp_custom_extensions.load(Ordering::Relaxed)
+      && let Some((_, name)) = csharp::NAMES
+        .iter()
+        .enumerate()
+        .find(|(index, _)| listing.csharp_configs & (1 << index) != 0)
+      && self.csharp.has_overrides(&dir.join(name), |it| self.shown(it))
+    {
+      self.csharp_custom_extensions.store(true, Ordering::Release);
+    }
+    if listing.editorconfig
+      && !self.csharp_custom_extensions.load(Ordering::Relaxed)
+      && let Ok(Some(editor)) = self.read_editor(&dir.join(".editorconfig"))
+      && editor.has_csharpier_formatter
+    {
+      self.csharp_custom_extensions.store(true, Ordering::Release);
+    }
+    #[cfg(feature = "walk")]
+    if listing.csharp_ignore {
+      self.csharp_ignore_files.store(true, Ordering::Release);
+    }
+  }
+
   fn folder(&self, dir: &Path) -> Result<Arc<Folder>, String> {
     if let Some(found) =
       self.folders.lock().unwrap_or_else(PoisonError::into_inner).get(dir.as_os_str())
@@ -1005,18 +1121,52 @@ impl Resolver {
       config: parent.config.clone(),
       #[cfg(feature = "csharp")]
       csharp: csharp::Folder::enter(dir, &parent.csharp, listing),
+      #[cfg(feature = "csharp")]
+      csharp_editor_formatter: false,
     };
     let editor = match listing.editorconfig {
-      true => editor(&dir.join(".editorconfig"), &self.shown(&dir.join(".editorconfig")))?,
+      true => self.read_editor(&dir.join(".editorconfig"))?,
       false => None,
     };
     match editor {
-      Some(editor) if editor.is_root => folder.editors.push((dir.to_owned(), editor)),
+      Some(editor) if editor.is_root => {
+        #[cfg(feature = "csharp")]
+        {
+          folder.csharp_editor_formatter = editor.has_csharpier_formatter;
+        }
+        folder.editors.push((dir.to_owned(), editor));
+      }
       Some(editor) => {
+        #[cfg(feature = "csharp")]
+        {
+          folder.csharp_editor_formatter =
+            parent.csharp_editor_formatter || editor.has_csharpier_formatter;
+        }
         folder.editors = parent.editors.clone();
         folder.editors.push((dir.to_owned(), editor));
       }
-      None => folder.editors = parent.editors.clone(),
+      None => {
+        #[cfg(feature = "csharp")]
+        {
+          folder.csharp_editor_formatter = parent.csharp_editor_formatter;
+        }
+        folder.editors = parent.editors.clone();
+      }
+    }
+    #[cfg(feature = "csharp")]
+    {
+      if folder.csharp_editor_formatter {
+        self.csharp_custom_extensions.store(true, Ordering::Release);
+      } else if let Some(config) = &folder.csharp.config
+        && !self.csharp_custom_extensions.load(Ordering::Relaxed)
+        && self.csharp.has_overrides(config, |it| self.shown(it))
+      {
+        self.csharp_custom_extensions.store(true, Ordering::Release);
+      }
+      #[cfg(feature = "walk")]
+      if folder.csharp.ignore.is_some() {
+        self.csharp_ignore_files.store(true, Ordering::Release);
+      }
     }
     let mut names = NAMES.iter().enumerate().filter(|(index, _)| listing.configs & 1 << index != 0);
     if let Some((_, name)) = names.next() {
@@ -1049,10 +1199,16 @@ fn look(dir: &Path) -> Listing {
     }
   }
   #[cfg(feature = "csharp")]
-  for name in csharp::NAMES.into_iter().chain([".csharpierignore", ".gitignore"]) {
+  for (index, name) in csharp::NAMES.iter().enumerate() {
     if dir.join(name).is_file() {
-      listing.csharp(OsStr::new(name));
+      listing.csharp_configs |= 1 << index;
     }
+  }
+  #[cfg(all(feature = "csharp", feature = "walk"))]
+  {
+    listing.csharp_ignore = dir.join(".csharpierignore").is_file();
+    listing.gitignore = dir.join(".gitignore").is_file();
+    listing.git = dir.join(".git").exists();
   }
   listing
 }
@@ -1063,8 +1219,12 @@ impl Listing {
     if let Some(index) = csharp::NAMES.iter().position(|it| name == *it) {
       self.csharp_configs |= 1 << index;
     }
-    self.csharp_ignore |= name == ".csharpierignore";
-    self.gitignore |= name == ".gitignore";
+    #[cfg(feature = "walk")]
+    {
+      self.csharp_ignore |= name == ".csharpierignore";
+      self.gitignore |= name == ".gitignore";
+      self.git |= name == ".git";
+    }
   }
 }
 
@@ -1078,7 +1238,16 @@ fn editor(path: &Path, name: &Path) -> Result<Option<Arc<Editor>>, String> {
         .by_ref()
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("{}: {error}", name.display()))?;
-      Ok(Some(Arc::new(Editor { is_root, sections })))
+      #[cfg(feature = "csharp")]
+      let has_csharpier_formatter = sections.iter().any(|section| {
+        section.props().get_raw_for_key("csharpier_formatter").into_option().is_some()
+      });
+      Ok(Some(Arc::new(Editor {
+        is_root,
+        sections,
+        #[cfg(feature = "csharp")]
+        has_csharpier_formatter,
+      })))
     }
   }
 }
@@ -1089,17 +1258,16 @@ fn properties<'k>(editors: &[(PathBuf, Arc<Editor>)], path: &Path) -> HashMap<&'
   for (dir, editor) in editors {
     let relative = path.strip_prefix(dir).unwrap_or(path);
     for section in editor.sections.iter().filter(|section| section.applies_to(relative)) {
-      for key in [
-        "indent_style",
-        "indent_size",
-        "tab_width",
-        "max_line_length",
-        "end_of_line",
-        "csharpier_formatter",
-      ] {
+      for key in ["indent_style", "indent_size", "tab_width", "max_line_length", "end_of_line"] {
         if let Some(value) = section.props().get_raw_for_key(key).into_option() {
           properties.insert(key, value.to_ascii_lowercase());
         }
+      }
+      #[cfg(feature = "csharp")]
+      if editor.has_csharpier_formatter
+        && let Some(value) = section.props().get_raw_for_key("csharpier_formatter").into_option()
+      {
+        properties.insert("csharpier_formatter", value.to_ascii_lowercase());
       }
     }
   }

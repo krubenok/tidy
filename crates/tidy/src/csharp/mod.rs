@@ -20,19 +20,38 @@ use syntax::{SyntaxKind, Tree};
 /// True if tidy formats the file at `path` as C#: `.cs`, but not the generated files that CSharpier leaves alone,
 /// such as `.g.cs`, `.designer.cs` and `TemporaryGeneratedFile_*`.
 pub(crate) fn is_csharp_path(path: &str) -> bool {
-  let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_ascii_lowercase();
-  let Some(stem) = name.strip_suffix(".cs") else { return false };
-  !stem.is_empty() && !is_generated_name(&name)
+  let name = file_name(path);
+  name.len() > 3 && ends_with_ignore_ascii_case(name, ".cs") && !is_generated_name(name)
 }
 
 pub(crate) fn is_generated_path(path: &str) -> bool {
-  let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_ascii_lowercase();
-  is_generated_name(&name)
+  is_generated_name(file_name(path))
+}
+
+fn file_name(path: &str) -> &str {
+  path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
 fn is_generated_name(name: &str) -> bool {
-  name.starts_with("temporarygeneratedfile_")
-    || [".designer.cs", ".generated.cs", ".g.cs", ".g.i.cs"].iter().any(|end| name.ends_with(end))
+  starts_with_ignore_ascii_case(name, "temporarygeneratedfile_")
+    || [".designer.cs", ".generated.cs", ".g.cs", ".g.i.cs"]
+      .iter()
+      .any(|end| ends_with_ignore_ascii_case(name, end))
+}
+
+fn starts_with_ignore_ascii_case(text: &str, prefix: &str) -> bool {
+  text
+    .as_bytes()
+    .get(..prefix.len())
+    .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
+fn ends_with_ignore_ascii_case(text: &str, suffix: &str) -> bool {
+  text
+    .len()
+    .checked_sub(suffix.len())
+    .and_then(|start| text.as_bytes().get(start..))
+    .is_some_and(|tail| tail.eq_ignore_ascii_case(suffix.as_bytes()))
 }
 
 /// Options of the C# formatter, CSharpier's by default.

@@ -76,8 +76,8 @@ The sections are `html`, `vue`, `astro`, `svelte`, `handlebars`, `css`, `sass`, 
 
 From weakest to strongest:
 
-1. tidy's defaults, which are Prettier's, or CSharpier's for C#.
-2. `.editorconfig`, or `.csharpierrc*` for C# when present. See [CSharpier projects](#csharpier-projects) and [EditorConfig](/docs/editorconfig/).
+1. tidy's defaults: Prettier's, or the language's upstream formatter where Prettier does not cover it.
+2. `.editorconfig` and language-specific project configs. See [EditorConfig](/docs/editorconfig/) and [Project configs](#project-configs).
 3. The nearest `tidy.json`, `tidy.jsonc` or `tidy.toml`: first its shared keys, then its language section.
 4. Options given on the command line.
 
@@ -86,53 +86,11 @@ From weakest to strongest:
 $ tidy up . --width 120
 ```
 
-## CSharpier projects
+## Project configs
 
-For C# files, tidy reads the nearest `.csharpierrc`, `.csharpierrc.json`, `.csharpierrc.yaml` or `.csharpierrc.yml`, walking to the filesystem root. When several names exist in one folder, that order decides. A nearer config replaces the parent config, without merging. JSON or YAML is detected from the contents, as in CSharpier 1.4.2.
+Where a language follows a standalone formatter rather than Prettier, tidy can read that tool's project files so existing repositories work without a `tidy.json`. A tidy config still overrides them, first its shared keys and then its language section, and `--no-config` disables all config discovery. File lookup belongs to the CLI and Rust's `config::Resolver`; string-formatting APIs use only the options passed.
 
-```yaml [.csharpierrc]
-printWidth: 100
-indentSize: 4
-useTabs: false
-endOfLine: auto
-overrides:
-  - files: "tests/**/*.{cs,csx}"
-    formatter: csharp
-    indentSize: 2
-```
-
-`printWidth`, `indentSize`, `useTabs` and `endOfLine` map to tidy's `width`, `indent`, `tabs` and `eol`. CSharpier's `auto` keeps the file's first line ending. Defaults are 100 columns, four spaces, and automatic line endings. Unknown CSharpier keys are ignored, as upstream does. YAML aliases are not supported by tidy's config reader.
-
-The last matching override wins. It replaces the top-level options, so omitted properties take CSharpier's defaults, not the top-level values. Set `formatter: csharp` in each override that should format C#. An override without a recognized formatter disables C# formatting for its matches. Globs with slashes are relative to the config folder; globs without slashes match filenames anywhere below it. A leading slash anchors at the config folder. Brace sets and `**` are supported.
-
-`.cs` files use C# by default. Overrides can select C# for otherwise unknown extensions, such as `.cst` or `.csx`. Recognized non-C# languages keep tidy's normal formatter. EditorConfig can select an unknown extension with `csharpier_formatter = csharp`.
-
-Any ancestor `.csharpierrc*` suppresses EditorConfig for C#, even if the EditorConfig is nearer. With no CSharpier config, EditorConfig sections inherit up to `root = true`. C# follows CSharpier's rules:
-
-- Only `indent_style = tab` enables tabs. `indent_size = tab` uses `tab_width` but does not enable tabs.
-- With tabs, `tab_width` wins over numeric `indent_size`. With spaces, only `indent_size` sets the indent.
-- `max_line_length` must be a positive number. `off`, `unset` and invalid values use the default of 100.
-- `end_of_line` accepts `lf` and `crlf`. Other values use automatic endings.
-
-The nearest tidy config still overrides this layer, first its shared keys and then its `csharp` section. CLI flags win last. For example, `"csharp": { "indent": 2 }` changes the indent but keeps CSharpier's width and line endings. `--config` selects a tidy config, not a CSharpier config. `--no-config` disables project config discovery, including CSharpier files.
-
-File lookup belongs to the CLI and Rust's `config::Resolver`. The string-formatting APIs in Rust, Node and WASM do not read project files.
-
-### CSharpier ignores
-
-For C# only, tidy uses the nearest `.csharpierignore` with gitignore syntax. Its first matching result takes priority over all `.gitignore` files. If it has no matching rule, tidy checks `.gitignore` files nearest first, stopping at a `.git` directory or worktree file. Parent `.csharpierignore` files do not merge with nearer ones.
-
-```gitignore [.csharpierignore]
-Legacy/
-**/App_Data/*.cs
-!generated/
-```
-
-Within each ignore file, the last matching rule wins. A negation can re-include a gitignored directory, but ignoring a parent directory also ignores its children unless the parent is re-included. These rules apply to explicit paths and `--stdin=<path>` too. `--no-gitignore` disables `.gitignore` rules, not `.csharpierignore`.
-
-CSharpier's default ignored directories are `bin`, `obj`, `node_modules` and `.git`. Ignore-file negations can re-include them. Generated files are skipped by name, including `TemporaryGeneratedFile_*`, `.designer.cs`, `.generated.cs`, `.g.cs` and `.g.i.cs`, and by leading comments containing `<autogenerated` or `<auto-generated`. Other languages keep tidy's existing ignore behavior, and directory walks still skip hidden folders and `node_modules`.
-
-CSharpier-compatible XML formatting for `.csproj`, `.props`, `.targets` and `.slnx` is not implemented. tidy's existing XML formatter retains its Prettier-compatible behavior; CSharpier project options and ignores do not change it.
+- **C# (CSharpier):** reads the nearest `.csharpierrc`, `.csharpierrc.json`, `.csharpierrc.yaml` or `.csharpierrc.yml` (JSON or YAML, including glob `overrides` and `formatter: csharp`), matching CSharpier 1.4.2. Any ancestor `.csharpierrc*` takes precedence over `.editorconfig` for C#; without one, C# reads `.editorconfig` with CSharpier's rules (including `csharpier_formatter = csharp`). For ignores, tidy reads the nearest `.csharpierignore` ahead of `.gitignore`, plus CSharpier's default ignores (`bin`, `obj`, `node_modules`, `.git`, and generated files). `--no-gitignore` disables `.gitignore`, not `.csharpierignore`. XML project files (`.csproj`, `.props`, `.targets`, `.slnx`) still use tidy's XML formatter.
 
 ## Overriding the search
 

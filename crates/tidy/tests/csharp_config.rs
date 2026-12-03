@@ -180,6 +180,7 @@ fn listings_preserve_config_discovery_and_invalid_configs_report_their_path() {
   assert!(resolver.options(&folder.path("broken/a.html")).is_ok());
 }
 
+#[cfg(feature = "walk")]
 #[test]
 fn ignore_files_use_nearest_csharpier_file_then_gitignores_and_defaults() {
   let folder = Folder::new(&[
@@ -216,6 +217,7 @@ fn ignore_files_use_nearest_csharpier_file_then_gitignores_and_defaults() {
   assert!(resolver.csharp_ignored(&folder.path("a.ignored.cs"), false, false).unwrap());
 }
 
+#[cfg(feature = "walk")]
 #[test]
 fn ignored_parents_require_reinclusion_and_git_lookup_stops_at_worktree_boundary() {
   let folder = Folder::new(&[
@@ -327,5 +329,24 @@ mod cli {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(std::fs::read(folder.path("skip.cs")).unwrap(), [0xff]);
     assert_eq!(std::fs::read(folder.path("invalid.g.cs")).unwrap(), [0xff]);
+  }
+
+  #[test]
+  fn git_info_exclude_is_not_unignored_without_csharpierignore() {
+    let folder = Folder::new(&[
+      (".git/info/exclude", "excluded/\n"),
+      ("excluded/a.cs", INPUT),
+      ("excluded/a.css", "a{color:red}"),
+      ("src/a.cs", INPUT),
+    ]);
+    let output = Command::new(env!("CARGO_BIN_EXE_tidy"))
+      .args(["up", ".", "--threads", "1"])
+      .current_dir(&folder.0)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(std::fs::read_to_string(folder.path("excluded/a.cs")).unwrap(), INPUT);
+    assert_eq!(std::fs::read_to_string(folder.path("excluded/a.css")).unwrap(), "a{color:red}");
+    assert_ne!(std::fs::read_to_string(folder.path("src/a.cs")).unwrap(), INPUT);
   }
 }

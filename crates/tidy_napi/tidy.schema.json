@@ -112,7 +112,7 @@
     },
     "csharp": {
       "additionalProperties": false,
-      "description": "Options for C# only. These override .csharpierrc and .editorconfig when resolving files; direct formatting APIs use only the options passed.",
+      "description": "Options for C# only.",
       "properties": {
         "bracketSameLine": {
           "default": false,

@@ -370,16 +370,19 @@ fn folder<S, T: Send>(
         continue;
       }
       match kind {
-        Kind::Folder if !(walk.options.skip)(&path, name) && !ignored(name, true) => {
-          found.push(Task::Folder {
-            path: path.join(name),
-            canonical: canonical.as_ref().map(|it| it.join(name)),
-            ignore: ignore.as_ref().map(|ignore| Ignore {
-              absolute: ignore.absolute.join(name),
-              above: Some(here.clone()),
-              excluded: excluded(name, true),
-            }),
-          })
+        Kind::Folder if !(walk.options.skip)(&path, name) => {
+          let excluded = excluded(name, true);
+          if !excluded || (walk.options.unignore)(&path.join(name), true) {
+            found.push(Task::Folder {
+              path: path.join(name),
+              canonical: canonical.as_ref().map(|it| it.join(name)),
+              ignore: ignore.as_ref().map(|ignore| Ignore {
+                absolute: ignore.absolute.join(name),
+                above: Some(here.clone()),
+                excluded,
+              }),
+            })
+          }
         }
         Kind::File if (walk.options.wanted)(&path, name) && !ignored(name, false) => {
           found.push(Task::File { path: path.join(name), argument: None })

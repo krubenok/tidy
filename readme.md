@@ -57,7 +57,7 @@ $ tidy up src tests
 
 ### Config
 
-Each file uses the nearest `tidy.json`, `tidy.jsonc` or `tidy.toml`, on top of `.editorconfig`. C# also reads CSharpier's `.csharpierrc*` and `.csharpierignore` files, with tidy's shared keys and `csharp` section taking priority. See [CSharpier projects](https://tidy.lukeed.com/docs/configuration/#csharpier-projects) for precedence and defaults. `tidy init` writes a tidy config for you, and if you've got a Prettier or oxfmt config, it migrates that instead. Shared keys apply everywhere, and a language section overrides them:
+Each file uses the nearest `tidy.json`, `tidy.jsonc` or `tidy.toml`, on top of `.editorconfig` and any language-specific project config (such as `.csharpierrc` for C#). `tidy init` writes one for you, and if you've got a Prettier or oxfmt config, it migrates that instead. Shared keys apply everywhere, and a language section overrides them:
 
 ```json
 {

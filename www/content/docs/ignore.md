@@ -120,7 +120,7 @@ Commas or spaces both work. A directive that only names other tools, like `prett
 
 ## Leaving paths out
 
-When tidy walks a folder, it skips `node_modules` and every folder whose name starts with `.`. Inside a git repository it also skips what git ignores: the `.gitignore` files, `.git/info/exclude` and your global excludes file, by git's rules. `--no-gitignore` turns that off. tidy does not read `.prettierignore`.
+When tidy walks a folder, it skips `node_modules` and every folder whose name starts with `.`. Inside a git repository it also skips what git ignores: the `.gitignore` files, `.git/info/exclude` and your global excludes file, by git's rules. `--no-gitignore` turns that off. tidy does not read `.prettierignore`. Where a language follows another formatter's project files, tidy honors its ignore rules too (such as `.csharpierignore` and default ignores for C#).
 
 To format part of a repository, name the parts:
 

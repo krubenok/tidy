@@ -1065,6 +1065,7 @@ dependencies = [
  "bumpalo",
  "ec4rs",
  "fast-glob",
+ "globset",
  "ignore",
  "memchr",
  "oxc_allocator",

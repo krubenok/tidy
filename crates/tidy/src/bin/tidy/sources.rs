@@ -18,6 +18,7 @@ pub(crate) struct Sources {
   /// The language `--lang` forces, instead of the one of each name.
   pub(crate) language: Option<Language>,
   pub(crate) skip_unknown: bool,
+  pub(crate) gitignore: bool,
 }
 
 impl Sources {
@@ -34,6 +35,17 @@ impl Sources {
   /// The language of the text at `path`, or of text with no path. `None` when tidy can't tell
   /// and `--skip-unknown` says to leave the text as it is.
   fn language(&self, path: Option<&str>) -> Result<Option<Language>, String> {
+    if self.language.is_none()
+      && let (Some(resolver), Some(path)) = (&self.resolver, path)
+    {
+      let known = Language::file(path);
+      if known.is_none_or(|it| it == Language::Csharp) {
+        let csharp = resolver.csharp_language(Path::new(path))?;
+        if csharp.is_some() || known == Some(Language::Csharp) {
+          return Ok(csharp);
+        }
+      }
+    }
     match self.language.or_else(|| path.and_then(Language::file)) {
       Some(language) => Ok(Some(language)),
       None if self.skip_unknown => Ok(None),
@@ -49,13 +61,20 @@ impl Sources {
   pub(crate) fn format<'f>(
     &self,
     formatter: &'f mut Formatter,
-    source: &str,
+    bytes: &[u8],
     path: &Path,
   ) -> Result<Option<&'f str>, String> {
     let name = path.to_string_lossy();
     let Some(language) = self.language(Some(&name))? else {
       return Ok(None);
     };
+    if language == Language::Csharp
+      && let Some(resolver) = &self.resolver
+      && resolver.csharp_ignored(path, false, self.gitignore)?
+    {
+      return Ok(None);
+    }
+    let source = std::str::from_utf8(bytes).map_err(|error| format!("{name}: {error}"))?;
     let options = self.options(Some(path))?;
     formatter
       .format(source, language, &options, Some(&name), &mut Verbatim)
@@ -72,6 +91,12 @@ impl Sources {
     let mut formatter = Formatter::default();
     let output = match self.language(name.as_deref())? {
       None => source.as_str(),
+      Some(Language::Csharp)
+        if let (Some(resolver), Some(path)) = (&self.resolver, path)
+          && resolver.csharp_ignored(path, false, self.gitignore)? =>
+      {
+        source.as_str()
+      }
       Some(language) => {
         let options = self.options(path)?;
         formatter

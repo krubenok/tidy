@@ -588,7 +588,12 @@ pub fn schema() -> String {
       name.to_owned(),
       json!({
         "type": "object",
-        "description": format!("Options for {} only.", title(name)),
+        "description": if name == "csharp" {
+          "Options for C# only. These override .csharpierrc and .editorconfig when resolving files; direct formatting APIs use only the options passed."
+            .to_owned()
+        } else {
+          format!("Options for {} only.", title(name))
+        },
         "properties": inner,
         "additionalProperties": false,
       }),

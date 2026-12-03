@@ -34,6 +34,9 @@ text ─ parse::parse ─→ syntax::Tree ─ print::print ─→ doc::Stream �
 - `preprocessor.rs`: CSharpier's `PreprocessorSymbols`. After formatting, CSharpier parses its output again with each
   set of symbols that turns on a branch of an `#if`, and prints it again, so the code of every branch is formatted.
 - `mod.rs`: options, and the whole run, CSharpier's `CSharpFormatter.FormatAsync`.
+- `../config/csharp.rs`: CSharpier 1.4.2's project configuration and ignore lookup, used by `config::Resolver`
+  and the CLI. The nearest `.csharpierrc*` replaces EditorConfig for C#, before tidy's shared options and
+  `csharp` section. String-formatting APIs do not read project files.
 
 ## The tree
 

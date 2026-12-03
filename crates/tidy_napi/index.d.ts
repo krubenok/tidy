@@ -186,7 +186,10 @@ export namespace Options {
       shorthand?: boolean;
     };
 
-    /** Options for C# only. */
+    /**
+     * Options for C# only. These override .csharpierrc and .editorconfig when
+     * resolving files; direct formatting APIs use only the options passed.
+     */
     csharp?: Common;
 
     /** Options for CSS, SCSS, Less and Sass only. */

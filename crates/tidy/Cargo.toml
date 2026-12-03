@@ -21,6 +21,7 @@ bitflags = "2"
 bumpalo = { workspace = true }
 ec4rs = { version = "1.2.0", optional = true }
 fast-glob = { version = "1.1.2", optional = true }
+globset = { version = "0.4", optional = true }
 memchr = "2"
 oxc_allocator = { version = "=0.160.0", optional = true }
 oxc_ast = { version = "=0.160.0", optional = true }
@@ -70,7 +71,7 @@ svelte = ["js"]
 # Formats C# as CSharpier does.
 csharp = ["bumpalo/collections"]
 # Reads tidy.json, tidy.jsonc, tidy.toml and .editorconfig files, and adds json::value and toml::value.
-config = ["dep:serde_json", "dep:ec4rs"]
+config = ["dep:serde_json", "dep:ec4rs", "dep:globset", "dep:ignore"]
 # tidy::walk: a parallel walk that reads, works on and writes the files under the paths it is given.
 walk = ["dep:ignore"]
 # The tidy command line. `cargo binstall tidy` installs its release build; `cargo install tidy --features cli` builds

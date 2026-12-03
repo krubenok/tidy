@@ -21,6 +21,8 @@ No package to install and nothing to turn on: if an `.editorconfig` applies to a
 
 Every other property, such as `charset`, `trim_trailing_whitespace` and `insert_final_newline`, is ignored. The last two describe what tidy does anyway.
 
+C# uses CSharpier 1.4.2's mappings instead. An ancestor `.csharpierrc*` suppresses EditorConfig for C#. Without one, `indent_size = tab` does not enable tabs, `max_line_length = off` keeps the default width, and only `lf` and `crlf` are recognized line endings. `csharpier_formatter = csharp` selects C# for otherwise unknown extensions. See [CSharpier projects](/docs/configuration/#csharpier-projects).
+
 ```ini [.editorconfig]
 root = true
 

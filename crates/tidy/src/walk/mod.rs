@@ -50,6 +50,9 @@ pub struct Options<'a> {
   /// Whether to leave out what git ignores: the `.gitignore` files of a repository, its `.git/info/exclude`, and the
   /// global excludes file. Paths given are always worked on.
   pub gitignore: bool,
+  /// Whether to visit a gitignored entry anyway. The second argument says whether it is a directory.
+  /// Callers can use this for language-specific ignore files that take priority over git.
+  pub unignore: &'a (dyn Fn(&Path, bool) -> bool + Sync),
 }
 
 impl Default for Options<'_> {
@@ -69,6 +72,7 @@ impl Default for Options<'_> {
       workers,
       bytes: 256 << 20,
       gitignore: true,
+      unignore: &|_, _| false,
     }
   }
 }

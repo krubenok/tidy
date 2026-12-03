@@ -22,9 +22,17 @@ use syntax::{SyntaxKind, Tree};
 pub(crate) fn is_csharp_path(path: &str) -> bool {
   let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_ascii_lowercase();
   let Some(stem) = name.strip_suffix(".cs") else { return false };
-  !stem.is_empty()
-    && !name.starts_with("temporarygeneratedfile_")
-    && ![".designer", ".generated", ".g", ".g.i"].iter().any(|end| stem.ends_with(end))
+  !stem.is_empty() && !is_generated_name(&name)
+}
+
+pub(crate) fn is_generated_path(path: &str) -> bool {
+  let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_ascii_lowercase();
+  is_generated_name(&name)
+}
+
+fn is_generated_name(name: &str) -> bool {
+  name.starts_with("temporarygeneratedfile_")
+    || [".designer.cs", ".generated.cs", ".g.cs", ".g.i.cs"].iter().any(|end| name.ends_with(end))
 }
 
 /// Options of the C# formatter, CSharpier's by default.

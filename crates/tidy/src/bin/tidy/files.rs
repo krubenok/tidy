@@ -86,7 +86,8 @@ fn parse(mode: Mode, raw: Vec<OsString>) -> Result<Request, String> {
   let error = |error: pico_args::Error| error.to_string();
   let threads: Option<usize> = args.opt_value_from_str("--threads").map_err(error)?;
   let gitignore = !args.contains("--no-gitignore");
-  let sources = sources(&mut args, mode)?;
+  let mut sources = sources(&mut args, mode)?;
+  sources.gitignore = gitignore;
   let mut paths = Vec::new();
   for arg in args.finish() {
     let text = arg.to_string_lossy();
@@ -130,7 +131,7 @@ fn sources(args: &mut pico_args::Arguments, mode: Mode) -> Result<Sources, Strin
     (false, None) => Some(Resolver::default()),
   };
   flags.shared = flags::shared(args)?;
-  Ok(Sources { resolver, flags, language, skip_unknown })
+  Ok(Sources { resolver, flags, language, skip_unknown, gitignore: true })
 }
 
 /// The files git names for `--staged` or `--changed`, below the paths given if any. `None` without either flag.
@@ -171,11 +172,6 @@ fn pick(scope: &Scope, paths: &[PathBuf]) -> Result<Option<Vec<PathBuf>>, String
   Ok(Some(listed.into_iter().filter(|path| under(path)).collect()))
 }
 
-/// Whether to format a file found in a folder: whether its language is known.
-fn wanted(_: &Path, name: &std::ffi::OsStr) -> bool {
-  Language::file(&name.to_string_lossy()).is_some()
-}
-
 /// Formats `paths`, rewriting them for `up`, and reports what needed it. `implicit` is the folder tidy took when
 /// given none, which goes unnamed in what it prints, as in ripgrep.
 fn walk(request: &Request, paths: Vec<PathBuf>, implicit: bool) -> Result<ExitCode, String> {
@@ -187,15 +183,32 @@ fn walk(request: &Request, paths: Vec<PathBuf>, implicit: bool) -> Result<ExitCo
   };
   let write = request.mode == Mode::Up;
   let gitignore = request.gitignore;
-  let mut options =
-    tidy::walk::Options { wanted: &wanted, gitignore, ..tidy::walk::Options::default() };
+  let sources = &request.sources;
+  let wanted = |dir: &Path, name: &std::ffi::OsStr| {
+    Language::file(&name.to_string_lossy()).is_some()
+      || sources.resolver.as_ref().is_some_and(|resolver| {
+        // Queue config errors too, so the formatting callback reports them.
+        resolver.csharp_language(&dir.join(name)).map_or(true, |it| it.is_some())
+      })
+  };
+  let unignore = |path: &Path, directory: bool| {
+    sources.resolver.as_ref().is_some_and(|resolver| {
+      (directory || resolver.csharp_language(path).map_or(true, |it| it.is_some()))
+        && !resolver.csharp_ignored(path, directory, gitignore).unwrap_or(false)
+    })
+  };
+  let mut options = tidy::walk::Options {
+    wanted: &wanted,
+    unignore: &unignore,
+    gitignore,
+    ..tidy::walk::Options::default()
+  };
   match request.threads.map(|threads| threads.max(1)) {
     Some(1) => (options.io, options.workers) = (1, 0),
     Some(threads) if options.workers == 0 => options.io = threads,
     Some(threads) => (options.io, options.workers) = (options.io.min(threads), threads),
     None => {}
   }
-  let sources = &request.sources;
   let listing = |dir: &Path, entries: &[tidy::walk::Entry]| {
     if let Some(resolver) = &sources.resolver {
       let configs = entries.iter().filter(|entry| entry.kind == tidy::walk::Kind::File);
@@ -204,15 +217,9 @@ fn walk(request: &Request, paths: Vec<PathBuf>, implicit: bool) -> Result<ExitCo
   };
   let report = tidy::walk::run(&paths, &options, listing, Formatter::default, |formatter, file| {
     let path = named(&file.path);
-    let source = match std::str::from_utf8(&file.bytes) {
-      Ok(source) => source,
-      Err(error) => {
-        return Some(Output { value: Err(format!("{}: {error}", shown(&path))), write: None });
-      }
-    };
-    match sources.format(formatter, source, &path) {
+    match sources.format(formatter, &file.bytes, &path) {
       Ok(None) => None,
-      Ok(Some(output)) if output == source => None,
+      Ok(Some(output)) if output.as_bytes() == file.bytes => None,
       Ok(Some(output)) => {
         Some(Output { value: Ok(()), write: write.then(|| output.as_bytes().to_vec()) })
       }

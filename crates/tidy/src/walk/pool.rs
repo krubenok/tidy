@@ -32,6 +32,8 @@ pub(crate) enum Task {
 pub(crate) struct Ignore {
   absolute: PathBuf,
   above: Option<Here>,
+  /// An ignored ancestor visited only because `unignore` requested it.
+  excluded: bool,
 }
 
 /// New contents to write, and what the work returned for them.
@@ -74,10 +76,11 @@ impl<S, T> Walk<'_, S, T> {
       true => Task::Folder {
         path: argument.path.clone(),
         canonical: argument.canonical.clone(),
-        ignore: self
-          .global
-          .as_ref()
-          .map(|_| Ignore { absolute: ignored::absolute(&argument.path), above: None }),
+        ignore: self.global.as_ref().map(|_| Ignore {
+          absolute: ignored::absolute(&argument.path),
+          above: None,
+          excluded: false,
+        }),
       },
       false => Task::File { path: argument.path.clone(), argument: Some(index) },
     }
@@ -344,9 +347,14 @@ fn folder<S, T: Send>(
     Some(Err(error)) => return done.errors.push((path, Error::Io(error))),
     None => None,
   };
-  let ignored = |name: &std::ffi::OsStr, folder: bool| match (&here, &ignore) {
-    (Some(rules), Some(ignore)) => rules.ignores(&ignore.absolute.join(name), folder),
+  let excluded = |name: &std::ffi::OsStr, folder: bool| match (&here, &ignore) {
+    (Some(rules), Some(ignore)) => {
+      ignore.excluded || rules.ignores(&ignore.absolute.join(name), folder)
+    }
     _ => false,
+  };
+  let ignored = |name: &std::ffi::OsStr, folder: bool| {
+    excluded(name, folder) && !(walk.options.unignore)(&path.join(name), folder)
   };
   let found = catch_unwind(AssertUnwindSafe(|| {
     let entries: Vec<Entry> = list.iter().map(|(name, kind)| Entry { name, kind: *kind }).collect();
@@ -369,6 +377,7 @@ fn folder<S, T: Send>(
             ignore: ignore.as_ref().map(|ignore| Ignore {
               absolute: ignore.absolute.join(name),
               above: Some(here.clone()),
+              excluded: excluded(name, true),
             }),
           })
         }

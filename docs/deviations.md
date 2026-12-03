@@ -64,6 +64,20 @@ Most entries come from bun's ports, which correct the places where Prettier's ou
 | [astro-sass-style](#astro-sass-style)                                                     | astro                        | approved 2026-12-02 |
 | [astro-sass-margin](#astro-sass-margin)                                                   | astro                        | approved 2026-12-02 |
 | [astro-sass-invalid](#astro-sass-invalid)                                                 | astro                        | approved 2026-12-02 |
+| [svelte-sass-margin](#svelte-sass-margin)                                                 | svelte                       | approved 2026-12-03 |
+| [svelte-stable-output](#svelte-stable-output)                                             | svelte                       | approved 2026-12-03 |
+| [svelte-fill-width](#svelte-fill-width)                                                   | svelte                       | approved 2026-12-03 |
+| [svelte-whitespace-children](#svelte-whitespace-children)                                 | svelte                       | approved 2026-12-03 |
+| [svelte-region-end](#svelte-region-end)                                                   | svelte                       | approved 2026-12-03 |
+| [svelte-pre-whitespace](#svelte-pre-whitespace)                                           | svelte                       | approved 2026-12-03 |
+| [svelte-expression-comments](#svelte-expression-comments)                                 | svelte                       | approved 2026-12-03 |
+| [svelte-pattern-keys](#svelte-pattern-keys)                                               | svelte                       | approved 2026-12-03 |
+| [svelte-attribute-quotes](#svelte-attribute-quotes)                                       | svelte                       | approved 2026-12-03 |
+| [svelte-void-elements](#svelte-void-elements)                                             | svelte                       | approved 2026-12-03 |
+| [svelte-this-parts](#svelte-this-parts)                                                   | svelte                       | approved 2026-12-03 |
+| [svelte-pattern-defaults](#svelte-pattern-defaults)                                       | svelte                       | approved 2026-12-03 |
+| [svelte-script-regexes](#svelte-script-regexes)                                           | svelte                       | approved 2026-12-03 |
+| [svelte-script-parsing](#svelte-script-parsing)                                           | svelte                       | approved 2026-12-03 |
 | [astro-unclosed-comment](#astro-unclosed-comment)                                         | astro                        | approved 2026-12-02 |
 | [xml-embed-by-name](#xml-embed-by-name)                                                   | xml                          | approved 2026-11-23 |
 | [xml-hex-character-reference](#xml-hex-character-reference)                               | xml                          | approved 2026-11-23 |
@@ -587,7 +601,7 @@ tidy:     "@plugin \"@tailwindcss/typography\" {\n  className: wysiwyg;\n}\n"
 ### css-custom-property-values
 
 - Status: approved 2026-11-01
-- Why: Scripts read a custom property's value as written (`getPropertyValue`), and `style()` queries compare it as written. Prettier lowercases colors and units, rewrites numbers, requotes strings and adds spaces (`1,000` becomes `1, 000`).
+- Why: Scripts read a custom property's value as written (`getPropertyValue`), and `style()` queries compare it as written. Prettier lowercases colors and units, rewrites numbers, requotes strings and adds spaces (`1,000` becomes `1, 000`, and a value of spaces gains one on every run).
 - Where: crates/tidy/src/css/printer.rs:66-72 (`is_custom_property`), applied at printer.rs:1543, 1569, 1581, 1596 and value_groups.rs:243, 963
 - Parser: css
 
@@ -812,6 +826,202 @@ tidy:     "!error Indenting at the beginning of the document is illegal"
 input:    "<!-- note\n<p>a</p>\n"
 Prettier: "\n"
 tidy:     "!error Unterminated comment"
+```
+
+## Svelte
+
+### svelte-sass-margin
+
+- Status: approved 2026-12-03
+- Why: The plugin keeps the content of `<style lang="sass">` as it is written, since it has no formatter for Sass. tidy formats it with its Sass formatter, without the indentation that its lines share, and starts each line at the margin: Vite, through `vitePreprocess`, hands the content to Sass as it is written, and Dart Sass rejects a first line that is indented, so `vite build` fails on indented Sass. Sass that doesn't parse stays as it is written. Checked with Svelte 5.60.0, Vite 8.4.1, `@sveltejs/vite-plugin-svelte` 7.3.3 and Dart Sass 1.108.2.
+- Where: crates/tidy/src/svelte/code.rs (`sass`, `write_body`), print.rs (`embed_tag`)
+- Parser: svelte
+
+```
+input:    "<style lang=\"sass\">\n  .a\n      b:   c\n</style>\n"
+Prettier: "<style lang=\"sass\">\n  .a\n      b:   c\n</style>\n"
+tidy:     "<style lang=\"sass\">\n.a\n  b: c\n</style>\n"
+```
+
+### svelte-stable-output
+
+- Status: approved 2026-12-03
+- Why: Where only closing brackets follow a comment in an expression of the markup, the output prints the comment after the whole expression, and the next formatting attaches it there: the expression no longer breaks around it, and the comment moves to the indent of the expression. tidy attaches it there in the first run, as `js-stable-output` does for scripts, so that a formatted component passes `tidy check`. That is a comment that only `)` of parentheses follow, and in the head of a block, a block comment on its own line that only `)` and `]` follow.
+- Where: crates/tidy/src/js/ast/comments.rs (`decorate`, `closes_only`), crates/tidy/src/svelte/code.rs (`write_js_expression`)
+- Parser: svelte
+
+```
+input:    "<p>\n  {ok ? b : (\n    c // or else\n  )}\n</p>\n"
+Prettier: "<p>\n  {ok\n    ? b\n    : c} // or else\n</p>\n"
+tidy:     "<p>\n  {ok ? b : c // or else\n  }\n</p>\n"
+
+input:    "{#each [\n  \"x\",\n  \"y\"\n  /* \"z\" */\n] as it}\n  <p>{it}</p>\n{/each}\n"
+Prettier: "{#each [\"x\", \"y\"] as it}\n  /* \"z\" */\n  <p>{it}</p>\n{/each}\n"
+tidy:     "{#each [\"x\", \"y\"]\n/* \"z\" */\n as it}\n  <p>{it}</p>\n{/each}\n"
+```
+
+### svelte-fill-width
+
+- Status: approved 2026-12-03
+- Why: Where text starts with white space, the plugin puts a line first in the fill of its words. A fill alternates content and separator, so every word then sits where a separator belongs, and the fill measures each word one step late: the line goes past the width by up to a word. The next run can wrap the text another way. tidy puts an empty content before that line, so the text wraps at the width, as Prettier's HTML printer wraps it.
+- Where: crates/tidy/src/svelte/doc.rs (`write`)
+- Parser: svelte
+
+```
+input:    "<p>\n  <b>Tab</b>\n  in combination with the following keyboard shortcuts, everything should be\n  reachable using only your keyboard.\n</p>\n"
+Prettier: "<p>\n  <b>Tab</b>\n  in combination with the following keyboard shortcuts, everything should be reachable\n  using only your keyboard.\n</p>\n"
+tidy:     "<p>\n  <b>Tab</b>\n  in combination with the following keyboard shortcuts, everything should be\n  reachable using only your keyboard.\n</p>\n"
+```
+
+### svelte-whitespace-children
+
+- Status: approved 2026-12-03
+- Why: The plugin drops the children of an element that are only white space, unless the element is inline and keeps a space, but it lays the tags out otherwise than for an element without children: the `>` can't break onto its own line. Its output has no children, so the next run lays it out the other way. tidy prints such an element as one without children.
+- Where: crates/tidy/src/svelte/print.rs (`drops_children`, `should_hug`)
+- Parser: svelte
+
+```
+input:    "<Comp.Sub>\n</Comp.Sub>{#each items as { a: { b }, ...c }}\n{:else}\n{/each}\n"
+Prettier: "<Comp.Sub></Comp.Sub>{#each items as { a: { b }, ...c }}\n\n{:else}\n\n{/each}\n"
+tidy:     "<Comp.Sub\n></Comp.Sub>{#each items as { a: { b }, ...c }}\n\n{:else}\n\n{/each}\n"
+```
+
+### svelte-region-end
+
+- Status: approved 2026-12-03
+- Why: When the plugin sorts the parts of a component, an `#endregion` comment right after a script stays with that script. Where another script follows the comment, the plugin also takes it as a leading comment of that script, with the blank line after it, so its own output changes on the next run. tidy leaves an `#endregion` comment with the part before it.
+- Where: crates/tidy/src/svelte/print.rs (`is_region_end_trail`, `remove_and_get_leading_comments`)
+- Parser: svelte
+
+```
+input:    "<!-- #region x -->\n<script module>\n  let m;\n</script>\n<!-- #endregion -->\n\n<!-- about the script -->\n<script>\n  let a;\n</script>\n"
+Prettier: "<!-- #region x -->\n<script module>\n  let m;\n</script>\n\n<!-- #endregion -->\n\n<!-- about the script -->\n<script>\n  let a;\n</script>\n"
+tidy:     "<!-- #region x -->\n<script module>\n  let m;\n</script>\n<!-- #endregion -->\n\n<!-- about the script -->\n<script>\n  let a;\n</script>\n"
+```
+
+### svelte-pre-whitespace
+
+- Status: approved 2026-12-03
+- Why: White space in `<pre>` and `<textarea>` is content, also in a block of Svelte inside them. The plugin indents the content of the block, which changes the text that shows. tidy keeps it as it is written.
+- Where: crates/tidy/src/svelte/print.rs
+- Parser: svelte
+
+```
+input:    "<pre>{#if a}  b{/if}</pre>\n"
+Prettier: "<pre>{#if a}\n    b{/if}</pre>\n"
+tidy:     "<pre>{#if a}  b{/if}</pre>\n"
+```
+
+### svelte-expression-comments
+
+- Status: approved 2026-12-03
+- Why: The plugin loses a comment around an expression, or keeps a `(` of the parentheses it removes from the two functions of a `bind:`, which Svelte then rejects. tidy keeps the comment, and both parentheses or neither.
+- Where: crates/tidy/src/svelte/code.rs (`write_js_expression`)
+- Parser: svelte
+
+```
+input:    "<input bind:value={/* c */ (a, b)} />\n"
+Prettier: "<input bind:value={/* c */ (a, b} />\n"
+tidy:     "<input bind:value={/* c */ a, b} />\n"
+
+input:    "{a // b\n}\n"
+Prettier: "{a}\n"
+tidy:     "{a // b\n}\n"
+```
+
+### svelte-pattern-keys
+
+- Status: approved 2026-12-03
+- Why: The plugin prints `{ x: b = 1 }` as `{ b = 1 }`, which reads another property. tidy keeps the key.
+- Where: crates/tidy/src/svelte/pattern.rs
+- Parser: svelte
+
+```
+input:    "{#await p then { x: b = 1 }}{b}{/await}\n"
+Prettier: "{#await p then { b = 1 }}{b}{/await}\n"
+tidy:     "{#await p then { x: b = 1 }}{b}{/await}\n"
+```
+
+### svelte-attribute-quotes
+
+- Status: approved 2026-12-03
+- Why: The plugin puts double quotes around a value that has a double quote in it, which ends the value early. tidy keeps the quotes the value is written in.
+- Where: crates/tidy/src/svelte/print.rs
+- Parser: svelte
+
+```
+input:    "<Child prop='\"' />\n"
+Prettier: "<Child prop=\"\"\" />\n"
+tidy:     "<Child prop='\"' />\n"
+```
+
+### svelte-void-elements
+
+- Status: approved 2026-12-03
+- Why: The plugin gives `<keygen>` an end tag, which Svelte rejects for a void element. tidy writes it as `<keygen />`.
+- Where: crates/tidy/src/svelte/print.rs
+- Parser: svelte
+
+```
+input:    "<keygen>\n"
+Prettier: "<keygen></keygen>\n"
+tidy:     "<keygen />\n"
+```
+
+### svelte-this-parts
+
+- Status: approved 2026-12-03
+- Why: The plugin keeps only the first text of `this="h{n}"` on `<svelte:element>`, which loses the expression. tidy keeps all of its parts.
+- Where: crates/tidy/src/svelte/print.rs
+- Parser: svelte
+
+```
+input:    "<svelte:element this=\"h{n}\" />\n"
+Prettier: "<svelte:element this=\"h\" />\n"
+tidy:     "<svelte:element this=\"h{n}\" />\n"
+```
+
+### svelte-pattern-defaults
+
+- Status: approved 2026-12-03
+- Why: The plugin throws on a default value that is a call or a template in a pattern of `{#each}` or `{:then}`. tidy formats the component and keeps the pattern as it is written.
+- Where: crates/tidy/src/svelte/pattern.rs
+- Parser: svelte
+
+```
+input:    "{#each a as { b = f() }}{b}{/each}\n"
+Prettier: "!error unknown node type: CallExpression"
+tidy:     "{#each a as { b = f() }}{b}{/each}\n"
+```
+
+### svelte-script-regexes
+
+- Status: approved 2026-12-03
+- Why: The plugin finds `<script>` and `<style>` with regular expressions, before Svelte parses the component. They don't know attributes, comments or strings, so a `<script>` inside an attribute's value makes the plugin throw, or empty a script. tidy parses the component as Svelte does.
+- Where: crates/tidy/src/svelte/parser.rs
+- Parser: svelte
+
+```
+input:    "<noscript><a href=\"</noscript><script>x()</script>\">t</a></noscript>\n"
+Prettier: "!error Expected token ="
+tidy:     "<noscript><a href=\"</noscript><script>x()</script>\">t</a></noscript>\n"
+```
+
+### svelte-script-parsing
+
+- Status: approved 2026-12-03
+- Why: tidy parses a script as `babel-ts` with oxc, which accepts `await` in a function that isn't `async`, as TypeScript's parser does, and leaves that error to the type checker. The plugin's Babel rejects it and keeps the script as written. tidy formats the code, and `tsc` or Svelte's compiler reports the error. oxc has no `a::b` (the function bind proposal, which Babel reads), so tidy keeps such a script as it is written.
+- Where: crates/tidy/src/js/template/js.rs (`parse`)
+- Parser: svelte
+
+```
+input:    "<script>\nfunction f() { await g() }\n</script>\n"
+Prettier: "<script>\nfunction f() { await g() }\n</script>\n"
+tidy:     "<script>\n  function f() {\n    await g();\n  }\n</script>\n"
+
+input:    "<script>\nconst a = b::c\n</script>\n"
+Prettier: "<script>\n  const a = b::c;\n</script>\n"
+tidy:     "<script>\nconst a = b::c\n</script>\n"
 ```
 
 ## XML

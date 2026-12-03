@@ -83,6 +83,7 @@ fn element_parser(printer: &Printer<'_, '_>, id: Id) -> Option<&'static str> {
   }
   if &node.name[..] == b"style" {
     return match attribute(b"lang").filter(|lang| !lang.is_empty()) {
+      Some(b"sass") => Some("sass"),
       Some(lang) => parser_by_language(Some(lang)),
       None => Some("css"),
     };
@@ -148,7 +149,9 @@ pub(crate) fn script(printer: &mut Printer<'_, '_>, id: Id, parent: Id) -> bool 
   let Some(language) = element_parser(printer, parent) else { return false };
   let tree = printer.tree;
   let value = &tree[id].value[..];
-  let code = if language == "markdown" {
+  let code = if language == "sass" {
+    text(&dedent_string(value)).into_owned()
+  } else if language == "markdown" {
     let first = value
       .iter()
       .position(|&byte| byte == b'\n')
@@ -237,13 +240,17 @@ fn style_sheet(
     "css" => crate::css::Dialect::Css,
     "scss" => crate::css::Dialect::Scss,
     "less" => crate::css::Dialect::Less,
+    "sass" => crate::css::Dialect::Sass,
     _ => return None,
   };
+  let base =
+    if dialect == crate::css::Dialect::Sass { printer.options.sass } else { printer.options.css };
   let options = crate::css::Options {
     dialect,
     width: printer.options.width,
     tab_width: printer.options.tab_width,
-    ..crate::css::Options::default()
+    tabs: printer.options.tabs,
+    ..base.clone()
   };
   crate::css::document(code, &options, is_style_attribute, true, printer.embed).ok()
 }

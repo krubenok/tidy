@@ -67,9 +67,13 @@ fn walk(dir: &Path, extension: &str) -> Vec<PathBuf> {
 }
 
 fn read(path: &Path) -> Option<String> {
-  let bytes = std::fs::read(path).ok()?;
-  let text = String::from_utf8(bytes).ok()?;
+  let text = read_raw(path)?;
   Some(text.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(text))
+}
+
+/// The text of a file with its byte order mark, as the command lines read it.
+fn read_raw(path: &Path) -> Option<String> {
+  String::from_utf8(std::fs::read(path).ok()?).ok()
 }
 
 /// Where two texts first differ, with some lines of context.
@@ -189,7 +193,7 @@ fn files(folder: &Path, expected: &Path, tabs_auto: bool, show: usize) {
   for source in sources {
     let relative = source.strip_prefix(folder).unwrap();
     let output = expected.join(relative);
-    let (Some(text), Some(expected)) = (read(&source), read(&output)) else { continue };
+    let (Some(text), Some(expected)) = (read_raw(&source), read_raw(&output)) else { continue };
     let tabs =
       tabs_auto && source.file_stem().is_some_and(|it| it.to_string_lossy().ends_with("_Tabs"));
     let options = Options { tabs, ..Options::default() };

@@ -83,7 +83,9 @@ switch (command)
             }
             else
             {
-                File.WriteAllText(output, result.Code);
+                // CSharpier's CLI writes a file back in its own encoding: with a byte order mark if it had one.
+                var bom = File.ReadAllBytes(path).AsSpan().StartsWith(Encoding.UTF8.Preamble);
+                File.WriteAllText(output, result.Code, new UTF8Encoding(bom));
             }
         }
         break;

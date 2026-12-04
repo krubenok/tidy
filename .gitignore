@@ -14,3 +14,5 @@ www/.wrangler
 www/assets/wasm
 crates/.napi-rs-filesystem-*
 crates/.*.napi-stage-*/
+
+.claude/worktrees

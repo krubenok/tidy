@@ -35,6 +35,9 @@ text ─ parse::parse ─→ syntax::Tree ─ print::print ─→ doc::Stream �
   set of symbols that turns on a branch of an `#if`, and prints it again, so the code of every branch is formatted.
   The first symbol varies fastest. The search assigns symbols in reverse order and prunes a branch as soon as
   its result is known. It stops with an error after 65,536 search steps per query.
+  On identical input the lexer copies runs of ordinary tokens and their trivia from the last pass, rebasing
+  trivia indices. It reads directives, comments in leading trivia and interpolated strings again. An edit
+  without a verification parse forces a fresh lex.
 - `verify.rs`: `parse::Buffers::spacing_only` checks changes between outer tokens, keeping strings, comments,
   directives and inactive code intact. When that cannot prove the change is only spacing, the formatter parses
   the result again with the same symbols. The formatter keeps the second tree and
@@ -157,7 +160,9 @@ Where a hot path departs from CSharpier's code, it prints the same, and says why
 - `invocation_expression::print_member_chain` fast-paths non-chained `a.b` and simple `foo(x)` calls without
   building chain vectors. The enclosing interpolated string sets a flag while printing its contents, so a chain
   needn't walk its ancestors to find it.
-- Usings compare UTF-8 bytes with a table of ASCII collation weights. Above ASCII their order is code point order.
+- ASCII usings use a table of collation weights. Other names use ICU4X's root collator at secondary strength.
+  `dotnet_weights` distinguishes width and kana as .NET does. ICU data versions and platform-specific tailoring
+  can still affect ordering. The root constructor avoids linking locale-specific tables.
 - `Tree::has_directives` records during lexing whether any directive trivia was seen, so preprocessor symbol
   collection skips the trivia scan on directive-free files. In disabled text, the lexer looks for `#` and checks
   the indentation before each candidate instead of decoding every character.

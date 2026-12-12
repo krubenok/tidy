@@ -123,8 +123,8 @@ impl<'t> Lexer<'t> {
   }
 
   /// Lexes the whole text. The tokens of interpolated strings' parts follow the text's, which end with
-  /// `EndOfFileToken`.
-  pub(super) fn run(&mut self) -> LResult<()> {
+  /// `EndOfFileToken`. Returns the number of tokens up to and including that end token.
+  pub(super) fn run(&mut self) -> LResult<usize> {
     let mut out = std::mem::take(&mut self.tokens);
     loop {
       let token = self.lex_token(&mut out)?;
@@ -132,20 +132,24 @@ impl<'t> Lexer<'t> {
         break;
       }
     }
-    let offset = out.len() as u32;
+    let offset = out.len();
+    if self.parts.is_empty() {
+      self.tokens = out;
+      return Ok(offset);
+    }
     for token in out.iter_mut() {
       if token.kind == SyntaxKind::InterpolatedStringToken {
-        token.parts += offset;
+        token.parts += offset as u32;
       }
     }
     for mut part in self.parts.drain(..) {
       if part.kind == SyntaxKind::InterpolatedStringToken {
-        part.parts += offset;
+        part.parts += offset as u32;
       }
       out.push(part);
     }
     self.tokens = out;
-    Ok(())
+    Ok(offset)
   }
 
   /// Fails if the lexer, in strings in interpolations or in a directive's parentheses, has used too much of the
@@ -379,7 +383,7 @@ impl<'t> Lexer<'t> {
   }
 
   /// Whether the character before `at` is a line break.
-  fn is_line_break_before(&self, at: usize) -> bool {
+  pub(super) fn is_line_break_before(&self, at: usize) -> bool {
     match self.bytes[at - 1] {
       b'\r' | b'\n' => true,
       0x85 => at >= 2 && self.bytes[at - 2] == 0xC2,

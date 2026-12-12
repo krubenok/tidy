@@ -35,7 +35,9 @@ text ─ parse::parse ─→ syntax::Tree ─ print::print ─→ doc::Stream �
   set of symbols that turns on a branch of an `#if`, and prints it again, so the code of every branch is formatted.
   The first symbol varies fastest. The search assigns symbols in reverse order and prunes a branch as soon as
   its result is known. It stops with an error after 65,536 search steps per query.
-- `verify.rs`: each changed pass is parsed again with the same symbols. The formatter keeps the second tree and
+- `verify.rs`: `parse::Buffers::spacing_only` checks changes between outer tokens, keeping strings, comments,
+  directives and inactive code intact. When that cannot prove the change is only spacing, the formatter parses
+  the result again with the same symbols. The formatter keeps the second tree and
   the stack of node pairs between files. It compares slots and token text, with exceptions for the transformations
   the printer makes. Directives and inactive text are trivia, so they get a separate comparison.
 - `mod.rs`: options, and the whole run, CSharpier's `CSharpFormatter.FormatAsync`.
@@ -157,5 +159,6 @@ Where a hot path departs from CSharpier's code, it prints the same, and says why
   needn't walk its ancestors to find it.
 - Usings compare UTF-8 bytes with a table of ASCII collation weights. Above ASCII their order is code point order.
 - `Tree::has_directives` records during lexing whether any directive trivia was seen, so preprocessor symbol
-  collection and `Node::contains_directives` skip full trivia scans on directive-free files.
+  collection skips the trivia scan on directive-free files. In disabled text, the lexer looks for `#` and checks
+  the indentation before each candidate instead of decoding every character.
 - Nodes are checked for `csharpier-ignore` comments only if the text has one.

@@ -121,7 +121,7 @@ impl Formatter {
   }
 
   fn verify(&mut self, symbols: &[&str]) -> Result<(), Error> {
-    if self.output == self.tree.text() {
+    if self.output == self.tree.text() || self.parse.spacing_only(self.tree.text(), &self.output) {
       return Ok(());
     }
     if parse::parse(&self.output, symbols, &mut self.checked, &mut self.parse).is_ok()

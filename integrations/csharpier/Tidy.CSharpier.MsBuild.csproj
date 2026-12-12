@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <Version>1.4.2</Version>
+    <Authors>Tidy and CSharpier contributors</Authors>
+    <Description>Tidy with the CSharpier 1.4.2 MSBuild targets</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../Nuget/README.md" Pack="true" PackagePath="/" />
+    <Content
+      Include="build/*"
+      Pack="true"
+      PackagePath="build/;buildMultitargeting/;buildTransitive/"
+    />
+    <Content
+      Include="../../publish/**/*"
+      Pack="true"
+      PackagePath="tools/csharpier/net10.0/"
+    />
+  </ItemGroup>
+</Project>

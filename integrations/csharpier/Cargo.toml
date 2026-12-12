@@ -1,0 +1,20 @@
+[package]
+name = "tidy-csharp-worker"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tidy = { path = "../../crates/tidy", default-features = false, features = [
+  "csharp",
+] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+strip = true
+
+[workspace]

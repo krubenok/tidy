@@ -1,0 +1,161 @@
+--- a/Src/CSharpier.Cli/CommandLineFormatter.cs
++++ b/Src/CSharpier.Cli/CommandLineFormatter.cs
+@@ -100,7 +100,7 @@
+         ArgumentNullException.ThrowIfNull(standardInFileContents);
+
+         var pathSupplied = false;
+-        var directoryPath = commandLineOptions.DirectoryOrFilePaths[0];
++        var directoryPath = Path.GetFullPath(commandLineOptions.DirectoryOrFilePaths[0]);
+         string? filePath;
+
+         // when piping multiple files we get a path to a file here
+--- a/Src/CSharpier.Cli/FormattingCache.cs
++++ b/Src/CSharpier.Cli/FormattingCache.cs
+@@ -24,7 +24,7 @@
+     public static readonly string CacheFilePath = Path.Combine(
+         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+         "CSharpier",
+-        ".formattingCache"
++        ".tidy-WORKER_HASH"
+     );
+
+     public static async Task<IFormattingCache> InitializeAsync(
+@@ -156,7 +156,7 @@
+         {
+             return printerOptionsHashes.GetValue(printerOptions, static options =>
+             {
+-                var hash = new XxHash32();
++                var hash = new XxHash128();
+                 hash.Append(CSharpierVersionBytes);
+                 hash.Append(JsonSerializer.SerializeToUtf8Bytes(options));
+                 return Convert.ToHexString(hash.GetCurrentHash());
+@@ -167,20 +167,27 @@
+         // file and collapse every non-ascii character to '?', letting two different files collide
+         private static string Hash(string input)
+         {
+-            Span<byte> destination = stackalloc byte[sizeof(uint)];
+-            XxHash32.Hash(MemoryMarshal.AsBytes(input.AsSpan()), destination);
++            Span<byte> destination = stackalloc byte[16];
++            XxHash128.Hash(MemoryMarshal.AsBytes(input.AsSpan()), destination);
+             return Convert.ToHexString(destination);
+         }
+
+         public async Task ResolveAsync(CancellationToken cancellationToken)
+         {
+-            fileSystem.FileInfo.New(cacheFile).EnsureDirectoryExists();
++            try
++            {
++                Directory.CreateDirectory(Path.GetDirectoryName(cacheFile)!);
++            }
++            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
++            {
++                return;
++            }
+
+             async Task WriteFile()
+             {
+                 await using var fileStream = fileSystem.File.Open(
+                     cacheFile,
+-                    FileMode.OpenOrCreate,
++                    FileMode.Create,
+                     FileAccess.ReadWrite,
+                     FileShare.None
+                 );
+--- a/Src/CSharpier.Cli/FormattingEngine.cs
++++ b/Src/CSharpier.Cli/FormattingEngine.cs
+@@ -305,10 +305,15 @@
+         cancellationToken.ThrowIfCancellationRequested();
+
+         CodeFormatterResult codeFormattingResult;
++        CodeFormatterResult? native;
+
+         try
+         {
+-            codeFormattingResult = await CodeFormatter.FormatAsync(
++            native = await TidyFormatter.TryFormatAsync(
++                fileToFormatInfo.FileContents, printerOptions, cancellationToken,
++                !commandLineOptions.SkipValidation
++            );
++            codeFormattingResult = native ?? await TidyFormatter.ReferenceAsync(
+                 fileToFormatInfo.FileContents,
+                 printerOptions,
+                 cancellationToken
+@@ -359,15 +364,18 @@
+             return;
+         }
+
+-        if (!commandLineOptions.SkipValidation)
+-        {
+-            await this.ValidateFormatting(
++        if (native == null && !commandLineOptions.SkipValidation)
++        {
++            if (!await this.ValidateFormatting(
+                 fileToFormatInfo,
+                 codeFormattingResult,
+                 printerOptions,
+                 fileIssueLogger,
+                 cancellationToken
+-            );
++            ))
++            {
++                return;
++            }
+         }
+
+         if (
+@@ -405,7 +413,7 @@
+         formattingCache.CacheResult(codeFormattingResult.Code, fileToFormatInfo, printerOptions);
+     }
+
+-    private async Task ValidateFormatting(
++    private async Task<bool> ValidateFormatting(
+         FileToFormatInfo fileToFormatInfo,
+         CodeFormatterResult codeFormattingResult,
+         PrinterOptions printerOptions,
+@@ -460,6 +468,7 @@
+                     fileIssueLogger.WriteError(
+                         $"Failed formatting validation.{(string.IsNullOrEmpty(validatorResult.FailureMessage) ? null : "\n" + validatorResult.FailureMessage)}"
+                     );
++                    return false;
+                 }
+             }
+             catch (Exception ex)
+@@ -470,8 +479,10 @@
+                     "Failed with exception during syntax tree validation.",
+                     ex
+                 );
++                return false;
+             }
+         }
++        return true;
+     }
+
+     private sealed record PhysicalFile(
+--- a/Src/CSharpier.Cli/Program.cs
++++ b/Src/CSharpier.Cli/Program.cs
+@@ -7,4 +7,11 @@
+ rootCommand.AddCommand(PipeCommand.Create());
+ rootCommand.AddCommand(ServerCommand.Create());
+
+-return await rootCommand.InvokeAsync(args);
++try
++{
++    return await rootCommand.InvokeAsync(args);
++}
++finally
++{
++    TidyFormatter.Shutdown();
++}
+--- a/Src/CSharpier.Cli/Server/CSharpierServiceImplementation.cs
++++ b/Src/CSharpier.Cli/Server/CSharpierServiceImplementation.cs
+@@ -68,7 +68,9 @@
+                 return new FormatFileResult(Status.UnsupportedFile);
+             }
+
+-            var result = await CodeFormatter.FormatAsync(
++            var result = await TidyFormatter.TryFormatAsync(
++                formatFileParameter.fileContents, printerOptions, cancellationToken
++            ) ?? await TidyFormatter.ReferenceAsync(
+                 formatFileParameter.fileContents,
+                 printerOptions,
+                 cancellationToken

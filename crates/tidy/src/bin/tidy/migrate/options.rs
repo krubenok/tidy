@@ -67,7 +67,7 @@ pub(super) fn migrate(
   (migration.draft, migration.notes)
 }
 
-fn csharpier(options: &Map<String, Value>) -> (Draft, Vec<String>) {
+pub(super) fn csharpier(options: &Map<String, Value>) -> (Draft, Vec<String>) {
   let mut draft = Draft::default();
   let mut notes = Vec::new();
   for (key, value) in options {
@@ -85,10 +85,6 @@ fn csharpier(options: &Map<String, Value>) -> (Draft, Vec<String>) {
       "endOfLine" if value == "auto" => continue,
       "endOfLine" => "eol",
       "$schema" => continue,
-      "overrides" => {
-        notes.push("`overrides`: tidy's sections are per language, not per file; use nested tidy configs for path-specific settings".into());
-        continue;
-      }
       "xmlWhitespaceSensitivity" => {
         notes
           .push("`xmlWhitespaceSensitivity`: tidy keeps its own XML formatter and defaults".into());

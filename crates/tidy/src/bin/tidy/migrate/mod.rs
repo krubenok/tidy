@@ -1,6 +1,8 @@
 //! The config of another formatter as a tidy config, for `tidy init`.
 
+mod csharpier;
 mod options;
+pub(crate) use csharpier::exclusions;
 #[cfg(feature = "js")]
 mod script;
 
@@ -93,6 +95,7 @@ impl Draft {
 /// A config of another formatter, as a tidy config, with what didn't carry over.
 pub(crate) struct Migration {
   pub(crate) draft: Draft,
+  pub(crate) nested: Vec<(PathBuf, Draft)>,
   pub(crate) notes: Vec<String>,
 }
 
@@ -134,7 +137,7 @@ pub(crate) fn read(path: &Path) -> Result<Migration, String> {
     }
     _ => parse(&text, path).map_err(fail)?,
   };
-  let options = match value {
+  let mut options = match value {
     Value::Object(options) => options,
     Value::String(name) => {
       return Err(fail(format!(
@@ -144,12 +147,17 @@ pub(crate) fn read(path: &Path) -> Result<Migration, String> {
     _ => return Err(fail("it isn't an object of options".into())),
   };
   let editor_width = tool == Tool::Oxfmt && editor_width(path.parent().unwrap_or(Path::new("")));
-  let (mut draft, notes) = options::migrate(&options, tool, editor_width);
+  let overrides = if tool == Tool::Csharpier { options.remove("overrides") } else { None };
+  let (mut draft, mut notes) = options::migrate(&options, tool, editor_width);
+  let mut nested = Vec::new();
+  if let Some(rules) = overrides {
+    csharpier::overrides(path, rules, &mut draft, &mut nested, &mut notes);
+  }
   let notes = unread.into_iter().chain(notes).map(|note| format!("{file}: {note}")).collect();
   draft.sort();
   tidy::config::Config::from_value(&draft.to_value())
     .map_err(|error| fail(format!("the options don't carry over: {error}")))?;
-  Ok(Migration { draft, notes })
+  Ok(Migration { draft, nested, notes })
 }
 
 /// Whether `.editorconfig` gives the scripts or style sheets in `dir` a width other than tidy's default.

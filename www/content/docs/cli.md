@@ -126,7 +126,7 @@ If a Prettier or oxfmt config is in this folder, `tidy init` migrates it: each o
 
 An omitted oxfmt `printWidth` stays unset, so per-file EditorConfig widths still apply. Without an explicit width or EditorConfig setting, oxfmt's fallback is 100; tidy keeps its own language defaults. `init` reports that difference.
 
-CSharpier's `.csharpierrc` (JSON or YAML), `.csharpierrc.json`, `.csharpierrc.yaml` and `.csharpierrc.yml` migrate through the same command. `printWidth`, `indentSize`, `useTabs` and `endOfLine` become `csharp.width`, `csharp.indent`, `csharp.tabs` and `csharp.eol`; `auto` leaves C#'s automatic line endings unset. These settings never change another language. XML options and per-glob overrides produce migration notes rather than silently changing tidy's behavior.
+CSharpier's `.csharpierrc` (JSON or YAML), `.csharpierrc.json`, `.csharpierrc.yaml` and `.csharpierrc.yml` migrate through the same command. `printWidth`, `indentSize`, `useTabs` and `endOfLine` become `csharp.width`, `csharp.indent`, `csharp.tabs` and `csharp.eol`; `auto` leaves C#'s automatic line endings unset. These settings never change another language. For recursive C# overrides such as `src/**/*.cs`, `tidy init` can also write nested configs. It prints exclusion flags for simple `.csharpierignore` rules and reports XML options and ambiguous patterns for review. See [CSharpier migration](/docs/languages/#csharpier-migration).
 
 ```sh
 $ tidy init

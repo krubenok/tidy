@@ -119,7 +119,11 @@ After reviewing the migration notes and selected files, use `tidy up` with the s
 
 Unlike CSharpier, tidy does not assume every `.config` file is XML. It recognizes standard names such as `app.config`, `NuGet.config`, `web.config` and `packages.config`, and the `.dll.config` suffix. For another XML `.config` file, select it explicitly with `tidy up --lang xml path/to/settings.config`. `--lang` chooses a parser, not a file filter; do not apply it to a mixed-language directory.
 
-Formatting reads tidy's normal config and EditorConfig, not `.csharpierrc` at runtime. Per-glob CSharpier overrides need deliberate translation into nested tidy configs; nested configs replace, rather than merge with, parent configs. `tidy init` warns about a `.csharpierignore` alongside the config or in the current directory. Formatting does not read it. Review negated patterns and translate the rules to explicit `--exclude` flags. An exclusion always wins, so a later `--include` cannot restore an excluded file. Build folders are not a new global exclusion; use the filters above even outside a Git repository.
+Formatting reads tidy configs and EditorConfig. Only `tidy init` reads CSharpier settings. For a C# override such as `{"files":"src/**/*.cs","formatter":"csharp","indentSize":2}`, it writes a nested config in `src`. Each override stands alone, and the last match wins. Nested tidy configs replace the parent config. Review any EditorConfig settings that might apply to omitted options.
+
+Automatic migration covers literal, existing subdirectories of the current config directory. Check the migration notes for file-specific globs, unsupported formatters, symlinks and existing configs. Check for nested CSharpier configs and ignore files separately.
+
+For a local `.csharpierignore`, `tidy init` prints `--exclude` flags for simple paths, directory rules and star globs. Add them to both commands above. For example, `vendor/` becomes `--exclude '**/vendor/**'`. Review any flagged lines before writing. A negation suppresses the suggested flags because an exclusion always wins in tidy. Build folders still need explicit filters outside Git.
 
 Use the same pinned native tidy binary and file filters in the editor, hook and CI. VS Code's `tidy.path` and Neovim's `cmd` select that binary. `up` replaces CSharpier's formatting command and `check` enforces formatting without writes. tidy retains its exit codes: `0` for success, `1` for an unformatted check and `2` for syntax, config or I/O failures.
 

@@ -33,6 +33,11 @@ text ─ parse::parse ─→ syntax::Tree ─ print::print ─→ doc::Stream �
   - `width.rs` and `dotnet.rs`: widths as CSharpier measures them, and .NET's string functions.
 - `preprocessor.rs`: CSharpier's `PreprocessorSymbols`. After formatting, CSharpier parses its output again with each
   set of symbols that turns on a branch of an `#if`, and prints it again, so the code of every branch is formatted.
+  The first symbol varies fastest. The search assigns symbols in reverse order and prunes a branch as soon as
+  its result is known. It stops with an error after 65,536 search steps per query.
+- `verify.rs`: each changed pass is parsed again with the same symbols. The formatter keeps the second tree and
+  the stack of node pairs between files. It compares slots and token text, with exceptions for the transformations
+  the printer makes. Directives and inactive text are trivia, so they get a separate comparison.
 - `mod.rs`: options, and the whole run, CSharpier's `CSharpFormatter.FormatAsync`.
 
 ## The tree

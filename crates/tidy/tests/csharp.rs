@@ -186,3 +186,14 @@ fn preserves_partial_members_after_a_failed_top_level_statement_attempt() {
     assert_eq!(format(&output, &Options::default()).unwrap(), output);
   }
 }
+
+#[test]
+fn formats_both_branches_with_many_preprocessor_symbols() {
+  let names: Vec<_> = (0..64).map(|i| format!("FEATURE_{i}")).collect();
+  for operator in [" || ", " && "] {
+    let condition = names.join(operator);
+    let input = format!("#if {condition}\nclass  A{{}}\n#else\nclass  B{{}}\n#endif");
+    let expected = format!("#if {condition}\nclass A {{ }}\n#else\nclass B {{ }}\n#endif\n");
+    assert_eq!(format(&input, &Options::default()).unwrap(), expected);
+  }
+}

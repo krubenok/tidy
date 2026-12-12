@@ -12,6 +12,7 @@ mod parse;
 mod preprocessor;
 mod print;
 mod syntax;
+mod verify;
 
 use crate::Error;
 use crate::doc::Eol;
@@ -66,6 +67,8 @@ pub fn format(text: &str, options: &Options) -> Result<String, Error> {
 #[derive(Default)]
 pub struct Formatter {
   tree: Tree,
+  checked: Tree,
+  pending: Vec<(u32, u32)>,
   parse: parse::Buffers,
   print: print::Buffers,
   output: String,
@@ -103,16 +106,30 @@ impl Formatter {
   fn print_tree(&mut self, options: &Options) -> Result<(), Error> {
     let print = print_options(options, self.tree.text());
     print::print(&self.tree, &print, &mut self.output, &mut self.print)?;
+    self.verify(&[])?;
     if self.tree.has_directives {
-      for set in preprocessor::sets(&self.tree) {
+      for set in preprocessor::sets(&self.tree)? {
         let symbols: Vec<&str> = set.iter().map(String::as_str).collect();
         std::mem::swap(&mut self.output, &mut self.scratch);
         self.output.clear();
         parse::parse(&self.scratch, &symbols, &mut self.tree, &mut self.parse)?;
         print::print(&self.tree, &print, &mut self.output, &mut self.print)?;
+        self.verify(&symbols)?;
       }
     }
     Ok(())
+  }
+
+  fn verify(&mut self, symbols: &[&str]) -> Result<(), Error> {
+    if self.output == self.tree.text() {
+      return Ok(());
+    }
+    if parse::parse(&self.output, symbols, &mut self.checked, &mut self.parse).is_ok()
+      && verify::equivalent(&self.tree, &self.checked, &mut self.pending)
+    {
+      return Ok(());
+    }
+    Err(Error::Syntax { at: 0, message: "formatting changed the C# syntax tree".into() })
   }
 }
 

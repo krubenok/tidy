@@ -123,7 +123,11 @@ Formatting reads tidy's normal config and EditorConfig, not `.csharpierrc` at ru
 
 Use the same pinned native tidy binary and file filters in the editor, hook and CI. VS Code's `tidy.path` and Neovim's `cmd` select that binary. `up` replaces CSharpier's formatting command and `check` enforces formatting without writes. tidy retains its exit codes: `0` for success, `1` for an unformatted check and `2` for syntax, config or I/O failures.
 
-tidy does not parse `.csx` scripts, and has none of CSharpier's runtime check that the output keeps the source's meaning, its warning-only policies, or its MSBuild, Visual Studio and Rider integrations. Razor and F# are other languages; keep their own tools.
+When a C# pass changes a file, tidy parses the result with the same preprocessor symbols and compares the two syntax trees. It allows formatting changes such as sorting usings and modifiers and adding trailing commas. If the result fails to parse or the trees differ unexpectedly, tidy reports an error and leaves that file alone. Unchanged passes skip this check. A preprocessor condition that exceeds the search limit also fails without a write.
+
+Run `tidy check` again after the first rewrite, then build and test the solution under each supported configuration. Syntax checks cannot establish semantic equivalence or cover every combination of conditional symbols. Review any IDE0055 diagnostics against the repository’s Roslyn formatting policy before removing the existing CI check.
+
+tidy does not parse `.csx` scripts or provide CSharpier's warning-only policies or its MSBuild, Visual Studio and Rider integrations. Razor and F# are other languages; keep their own tools.
 
 ## Not formatted
 

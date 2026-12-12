@@ -1,5 +1,4 @@
-//! `tidy init` with the config of Prettier or oxfmt here: the tidy config it writes, and what it says didn't carry
-//! over.
+//! The config `tidy init` writes and the options it reports when migrating other formatters.
 
 #![cfg(all(feature = "cli", feature = "js"))]
 
@@ -118,6 +117,24 @@ fn migrates_csharpier_without_changing_other_languages() {
     let config: serde_json::Value = serde_json::from_str(&config).unwrap();
     assert_eq!(config["csharp"], serde_json::json!({"width":120,"indent":2,"tabs":true}));
     assert_eq!(config.as_object().unwrap().len(), 2);
+  }
+}
+
+#[test]
+fn warns_when_csharpier_ignores_need_review() {
+  let rules = "vendor/\n!vendor/ours.cs\n";
+  for config in [false, true] {
+    let mut files = vec![(".csharpierignore", rules)];
+    if config {
+      files.push((".csharpierrc", "{}"));
+    }
+    let folder = Folder::new("csharpier-ignore", &files);
+    let output = tidy(&["init"], &folder.0);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let said = stderr(&output);
+    assert!(said.contains(".csharpierignore") && said.contains("--exclude"), "{said}");
+    assert_eq!(folder.read(".csharpierignore"), rules);
+    assert!(!folder.0.join(".gitignore").exists());
   }
 }
 

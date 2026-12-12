@@ -110,6 +110,14 @@ pub(crate) fn run(args: Args) -> Result<(), String> {
     }
     None => eprintln!("tidy: wrote {name}"),
   }
+  let ignore = ".csharpierignore";
+  if Path::new(ignore).is_file()
+    || source.as_ref().is_some_and(|path| path.with_file_name(ignore).is_file())
+  {
+    eprintln!(
+      "tidy: {ignore} does not carry over. Review its rules and pass exclusions with `--exclude` before running `tidy up`."
+    );
+  }
   for note in notes {
     eprintln!("tidy: {note}");
   }

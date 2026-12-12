@@ -119,15 +119,15 @@ After reviewing the migration notes and selected files, use `tidy up` with the s
 
 Unlike CSharpier, tidy does not assume every `.config` file is XML. It recognizes standard names such as `app.config`, `NuGet.config`, `web.config` and `packages.config`, and the `.dll.config` suffix. For another XML `.config` file, select it explicitly with `tidy up --lang xml path/to/settings.config`. `--lang` chooses a parser, not a file filter; do not apply it to a mixed-language directory.
 
-Formatting reads tidy's normal config and EditorConfig, not `.csharpierrc` at runtime. Per-glob CSharpier overrides need deliberate translation into nested tidy configs; nested configs replace, rather than merge with, parent configs. `.csharpierignore` is not read: carry applicable exclusions into Git ignore rules or explicit `--exclude` flags. Build folders are not a new global exclusion; use the filters above even outside a Git repository.
+Formatting reads tidy's normal config and EditorConfig, not `.csharpierrc` at runtime. Per-glob CSharpier overrides need deliberate translation into nested tidy configs; nested configs replace, rather than merge with, parent configs. `tidy init` warns about a `.csharpierignore` alongside the config or in the current directory. Formatting does not read it. Review negated patterns and translate the rules to explicit `--exclude` flags. An exclusion always wins, so a later `--include` cannot restore an excluded file. Build folders are not a new global exclusion; use the filters above even outside a Git repository.
 
 Use the same pinned native tidy binary and file filters in the editor, hook and CI. VS Code's `tidy.path` and Neovim's `cmd` select that binary. `up` replaces CSharpier's formatting command and `check` enforces formatting without writes. tidy retains its exit codes: `0` for success, `1` for an unformatted check and `2` for syntax, config or I/O failures.
 
-When a C# pass changes a file, tidy parses the result with the same preprocessor symbols and compares the two syntax trees. It allows formatting changes such as sorting usings and modifiers and adding trailing commas. If the result fails to parse or the trees differ unexpectedly, tidy reports an error and leaves that file alone. Unchanged passes skip this check. A preprocessor condition that exceeds the search limit also fails without a write.
+For a spacing change, tidy can verify the edit directly against the original token boundaries. For other changes, tidy parses the result with the same preprocessor symbols and compares the two syntax trees. It allows formatting changes such as sorting usings and modifiers and adding trailing commas. If the result fails to parse or the trees differ unexpectedly, tidy reports an error and leaves that file alone. Unchanged passes skip this check. A preprocessor condition that exceeds the search limit also fails without a write.
 
 Run `tidy check` again after the first rewrite, then build and test the solution under each supported configuration. Syntax checks cannot establish semantic equivalence or cover every combination of conditional symbols. Review any IDE0055 diagnostics against the repository’s Roslyn formatting policy before removing the existing CI check.
 
-tidy does not parse `.csx` scripts or provide CSharpier's warning-only policies or its MSBuild, Visual Studio and Rider integrations. Razor and F# are other languages; keep their own tools.
+For a solution-wide build check, see [MSBuild](/docs/ci/#msbuild). tidy does not parse `.csx` scripts or ship a NuGet build package, warning-only mode, or native Visual Studio or Rider integration. Razor and F# are other languages; keep their own tools.
 
 ## Not formatted
 

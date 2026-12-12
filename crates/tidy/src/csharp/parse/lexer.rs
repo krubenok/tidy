@@ -132,10 +132,67 @@ impl<'t> Lexer<'t> {
         break;
       }
     }
+    Ok(self.finish(out))
+  }
+
+  /// Between directives the lexer has no symbol-dependent state. Resume copying at a
+  /// shared token boundary, leaving directives, disabled text and interpolation parts
+  /// to the ordinary lexer. Trivia indices can move even when byte offsets don't.
+  pub(super) fn branch(&mut self, tokens: &[Lexed], trivia: &[TriviaData]) -> LResult<usize> {
+    let mut out = std::mem::take(&mut self.tokens);
+    let mut at = 0;
+    loop {
+      while at < tokens.len() && (tokens[at].start as usize) < self.pos {
+        at += 1;
+      }
+      let first = at;
+      let offset = self.trivia.len() as u32;
+      while let Some(token) = tokens.get(at) {
+        if token.flags & token_flags::LEADING_NON_WS != 0
+          || matches!(token.kind, SyntaxKind::InterpolatedStringToken | SyntaxKind::EndOfFileToken)
+        {
+          break;
+        }
+        if at == first {
+          let start = if token.leading == token.trailing {
+            token.start
+          } else {
+            trivia[token.leading as usize].start
+          };
+          if start as usize != self.pos {
+            break;
+          }
+        }
+        let index = |i| offset + (i - tokens[first].leading);
+        out.push(Lexed {
+          leading: index(token.leading),
+          trailing: index(token.trailing),
+          end: index(token.end),
+          ..*token
+        });
+        at += 1;
+      }
+      if at > first {
+        let last = &tokens[at - 1];
+        self.trivia.extend_from_slice(&trivia[tokens[first].leading as usize..last.end as usize]);
+        self.pos = if last.trailing == last.end {
+          last.start + last.len
+        } else {
+          let end = &trivia[last.end as usize - 1];
+          end.start + end.len
+        } as usize;
+      }
+      if self.lex_token(&mut out)? == SyntaxKind::EndOfFileToken {
+        return Ok(self.finish(out));
+      }
+    }
+  }
+
+  fn finish(&mut self, mut out: Vec<Lexed>) -> usize {
     let offset = out.len();
     if self.parts.is_empty() {
       self.tokens = out;
-      return Ok(offset);
+      return offset;
     }
     for token in out.iter_mut() {
       if token.kind == SyntaxKind::InterpolatedStringToken {
@@ -149,7 +206,7 @@ impl<'t> Lexer<'t> {
       out.push(part);
     }
     self.tokens = out;
-    Ok(offset)
+    offset
   }
 
   /// Fails if the lexer, in strings in interpolations or in a directive's parentheses, has used too much of the

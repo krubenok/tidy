@@ -69,6 +69,7 @@ impl From<Fail> for Error {
 #[derive(Default)]
 pub(crate) struct Buffers {
   tokens: Vec<lexer::Lexed>,
+  previous: Vec<lexer::Lexed>,
   /// Tokens through EOF, before the parts of interpolated strings.
   outer: usize,
   structures: Tree,
@@ -146,11 +147,24 @@ pub(crate) fn parse(
   tree: &mut Tree,
   buffers: &mut Buffers,
 ) -> Result<(), Error> {
-  let result = parse_with(text, symbols, tree, buffers);
-  buffers.structures.clear();
-  buffers.placed.clear();
-  buffers.scratch.clear();
-  result
+  parse_with(text, symbols, tree, buffers, &[])
+}
+
+/// Only reuse tokens on the exact text that produced them. A spacing-only edit skips the
+/// verification parse, so the preceding tokens may still refer to the unformatted text.
+pub(super) fn branch(
+  text: &str,
+  symbols: &[&str],
+  tree: &mut Tree,
+  buffers: &mut Buffers,
+  previous: &Tree,
+) -> Result<(), Error> {
+  if previous.text() != text || buffers.outer == 0 {
+    return parse(text, symbols, tree, buffers);
+  }
+  std::mem::swap(&mut buffers.previous, &mut buffers.tokens);
+  buffers.previous.truncate(buffers.outer);
+  parse_with(text, symbols, tree, buffers, &previous.trivia)
 }
 
 fn parse_with(
@@ -158,7 +172,10 @@ fn parse_with(
   symbols: &[&str],
   tree: &mut Tree,
   buffers: &mut Buffers,
+  previous: &[super::syntax::TriviaData],
 ) -> Result<(), Error> {
+  buffers.placed.clear();
+  buffers.scratch.clear();
   tree.clear();
   tree.text.push_str(text);
   let mut lexer = lexer::Lexer::new(text, symbols, &mut tree.trivia);
@@ -167,7 +184,8 @@ fn parse_with(
   lexer.dirs.tree = std::mem::take(&mut buffers.structures);
   lexer.dirs.tree.clear();
   lexer.dirs.placed = std::mem::take(&mut buffers.placed);
-  let lexed = lexer.run();
+  let lexed =
+    if previous.is_empty() { lexer.run() } else { lexer.branch(&buffers.previous, previous) };
   buffers.tokens = std::mem::take(&mut lexer.tokens);
   buffers.structures = std::mem::take(&mut lexer.dirs.tree);
   buffers.placed = std::mem::take(&mut lexer.dirs.placed);
@@ -240,6 +258,42 @@ mod tests {
   use super::*;
   use crate::csharp::syntax::SyntaxKind;
   use crate::csharp::syntax::TriviaData;
+
+  #[test]
+  fn reuses_only_shared_tokens_across_branches() {
+    let text = r#"class A {
+    int x = 0;
+#if X
+    string s = $"value {x + 1}"; // trailing
+#elif Y
+    int y;
+#else
+    // comment
+    int z;
+#endif
+    string t = $"value {x}";
+#if X
+#if Y
+    int w;
+#endif
+#endif
+    int end;
+}"#;
+    let mut buffers = Buffers::default();
+    let mut previous = Tree::default();
+    let mut tree = Tree::default();
+    parse(text, &[], &mut previous, &mut buffers).unwrap();
+    for symbols in [&["X"][..], &["Y"], &["X", "Y"], &[]] {
+      branch(text, symbols, &mut tree, &mut buffers, &previous).unwrap();
+      let mut fresh = Tree::default();
+      parse(text, symbols, &mut fresh, &mut Buffers::default()).unwrap();
+      assert_eq!(tree.dump(), fresh.dump());
+      std::mem::swap(&mut previous, &mut tree);
+    }
+    let changed = text.replace("int x", "int  x");
+    branch(&changed, &[], &mut tree, &mut buffers, &previous).unwrap();
+    assert_eq!(tree.root().full_text(), changed);
+  }
 
   #[test]
   fn checks_spacing_only_between_outer_tokens() {

@@ -72,7 +72,6 @@ pub struct Formatter {
   parse: parse::Buffers,
   print: print::Buffers,
   output: String,
-  scratch: String,
 }
 
 impl Formatter {
@@ -106,16 +105,15 @@ impl Formatter {
   fn print_tree(&mut self, options: &Options) -> Result<(), Error> {
     let print = print_options(options, self.tree.text());
     print::print(&self.tree, &print, &mut self.output, &mut self.print)?;
+    let sets = if self.tree.has_directives { preprocessor::sets(&self.tree)? } else { Vec::new() };
     self.verify(&[])?;
-    if self.tree.has_directives {
-      for set in preprocessor::sets(&self.tree)? {
-        let symbols: Vec<&str> = set.iter().map(String::as_str).collect();
-        std::mem::swap(&mut self.output, &mut self.scratch);
-        self.output.clear();
-        parse::parse(&self.scratch, &symbols, &mut self.tree, &mut self.parse)?;
-        print::print(&self.tree, &print, &mut self.output, &mut self.print)?;
-        self.verify(&symbols)?;
-      }
+    for set in sets {
+      let symbols: Vec<&str> = set.iter().map(String::as_str).collect();
+      std::mem::swap(&mut self.tree, &mut self.checked);
+      parse::branch(&self.output, &symbols, &mut self.tree, &mut self.parse, &self.checked)?;
+      self.output.clear();
+      print::print(&self.tree, &print, &mut self.output, &mut self.print)?;
+      self.verify(&symbols)?;
     }
     Ok(())
   }
@@ -127,6 +125,8 @@ impl Formatter {
     if parse::parse(&self.output, symbols, &mut self.checked, &mut self.parse).is_ok()
       && verify::equivalent(&self.tree, &self.checked, &mut self.pending)
     {
+      // Keep the tree that owns the trivia of the most recent lex for the next branch.
+      std::mem::swap(&mut self.tree, &mut self.checked);
       return Ok(());
     }
     Err(Error::Syntax { at: 0, message: "formatting changed the C# syntax tree".into() })

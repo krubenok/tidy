@@ -42,11 +42,14 @@ fn prints_what_csharpier_prints() {
     if stem.ends_with(".expected") {
       continue;
     }
-    // CSharpier reads this one as UTF-16, which tidy doesn't.
-    let Ok(text) = std::fs::read_to_string(&path) else { continue };
+    let text = std::fs::read_to_string(&path).unwrap();
     let expected = dir.join(format!("{stem}.expected.test"));
     // CSharpier's tests read the expected output without its byte order mark.
-    let expected = std::fs::read_to_string(&expected).unwrap_or_else(|_| text.clone());
+    let expected = match std::fs::read_to_string(&expected) {
+      Ok(output) => output,
+      Err(error) if error.kind() == std::io::ErrorKind::NotFound => text.clone(),
+      Err(error) => panic!("{}: {error}", expected.display()),
+    };
     let expected = expected.strip_prefix('\u{feff}').unwrap_or(&expected).to_owned();
     let expected =
       if text.starts_with('\u{feff}') { format!("\u{feff}{expected}") } else { expected };
@@ -62,7 +65,7 @@ fn prints_what_csharpier_prints() {
       Err(error) => failed.push(format!("{stem}: {error}")),
     }
   }
-  assert!(count > 200);
+  assert_eq!(count, 217, "CSharpier 1.4.2 input fixtures");
   assert!(failed.is_empty(), "{} of {count} differ:\n{}", failed.len(), failed.join("\n"));
   // CSharpier prints these differently when it formats its own output again, as tidy does: their `csharpier-ignore`
   // ranges move among the usings that CSharpier sorts.

@@ -63,71 +63,123 @@
                  );
 --- a/Src/CSharpier.Cli/FormattingEngine.cs
 +++ b/Src/CSharpier.Cli/FormattingEngine.cs
-@@ -305,10 +305,15 @@
-         cancellationToken.ThrowIfCancellationRequested();
-
-         CodeFormatterResult codeFormattingResult;
-+        CodeFormatterResult? native;
+@@ -308,10 +308,9 @@
 
          try
          {
 -            codeFormattingResult = await CodeFormatter.FormatAsync(
-+            native = await TidyFormatter.TryFormatAsync(
+-                fileToFormatInfo.FileContents,
+-                printerOptions,
+-                cancellationToken
++            codeFormattingResult = await TidyFormatter.FormatAsync(
 +                fileToFormatInfo.FileContents, printerOptions, cancellationToken,
 +                !commandLineOptions.SkipValidation
-+            );
-+            codeFormattingResult = native ?? await TidyFormatter.ReferenceAsync(
-                 fileToFormatInfo.FileContents,
-                 printerOptions,
-                 cancellationToken
-@@ -359,15 +364,18 @@
-             return;
+             );
          }
+         catch (OperationCanceledException)
+@@ -345,29 +344,6 @@
 
+             Interlocked.Increment(ref result.FailedCompilation);
+             return;
+-        }
+-
+-        if (!string.IsNullOrEmpty(codeFormattingResult.WarningMessage))
+-        {
+-            fileIssueLogger.WriteWarning(codeFormattingResult.WarningMessage);
+-            return;
+-        }
+-
+-        if (!string.IsNullOrEmpty(codeFormattingResult.FailureMessage))
+-        {
+-            fileIssueLogger.WriteError(codeFormattingResult.FailureMessage);
+-            return;
+-        }
+-
 -        if (!commandLineOptions.SkipValidation)
 -        {
 -            await this.ValidateFormatting(
-+        if (native == null && !commandLineOptions.SkipValidation)
-+        {
-+            if (!await this.ValidateFormatting(
-                 fileToFormatInfo,
-                 codeFormattingResult,
-                 printerOptions,
-                 fileIssueLogger,
-                 cancellationToken
+-                fileToFormatInfo,
+-                codeFormattingResult,
+-                printerOptions,
+-                fileIssueLogger,
+-                cancellationToken
 -            );
-+            ))
-+            {
-+                return;
-+            }
          }
 
          if (
-@@ -405,7 +413,7 @@
-         formattingCache.CacheResult(codeFormattingResult.Code, fileToFormatInfo, printerOptions);
-     }
+@@ -403,75 +379,6 @@
 
+         writer.WriteResult(codeFormattingResult, fileToFormatInfo);
+         formattingCache.CacheResult(codeFormattingResult.Code, fileToFormatInfo, printerOptions);
+-    }
+-
 -    private async Task ValidateFormatting(
-+    private async Task<bool> ValidateFormatting(
-         FileToFormatInfo fileToFormatInfo,
-         CodeFormatterResult codeFormattingResult,
-         PrinterOptions printerOptions,
-@@ -460,6 +468,7 @@
-                     fileIssueLogger.WriteError(
-                         $"Failed formatting validation.{(string.IsNullOrEmpty(validatorResult.FailureMessage) ? null : "\n" + validatorResult.FailureMessage)}"
-                     );
-+                    return false;
-                 }
-             }
-             catch (Exception ex)
-@@ -470,8 +479,10 @@
-                     "Failed with exception during syntax tree validation.",
-                     ex
-                 );
-+                return false;
-             }
-         }
-+        return true;
+-        FileToFormatInfo fileToFormatInfo,
+-        CodeFormatterResult codeFormattingResult,
+-        PrinterOptions printerOptions,
+-        FileIssueLogger fileIssueLogger,
+-        CancellationToken cancellationToken
+-    )
+-    {
+-        IFormattingValidator? formattingValidator = null;
+-
+-        if (
+-            printerOptions.Formatter is Formatter.CSharp or Formatter.CSharpScript
+-            && fileToFormatInfo.FileContents != codeFormattingResult.Code
+-        )
+-        {
+-            var sourceCodeKind =
+-                printerOptions.Formatter is Formatter.CSharpScript
+-                    ? SourceCodeKind.Script
+-                    : SourceCodeKind.Regular;
+-
+-            var syntaxNodeComparer = new SyntaxNodeComparer(
+-                fileToFormatInfo.FileContents,
+-                codeFormattingResult.Code,
+-                codeFormattingResult.ReorderedModifiers,
+-                codeFormattingResult.ReorderedUsingsWithDisabledText,
+-                codeFormattingResult.MovedTrailingTrivia,
+-                sourceCodeKind,
+-                cancellationToken
+-            );
+-
+-            formattingValidator = new CSharpFormattingValidator(syntaxNodeComparer);
+-        }
+-        else if (printerOptions.Formatter is Formatter.XML)
+-        {
+-            formattingValidator = new XmlFormattingValidator(
+-                fileToFormatInfo.FileContents,
+-                codeFormattingResult.Code
+-            );
+-        }
+-        else
+-        {
+-            // TODO log error?
+-        }
+-
+-        if (formattingValidator is not null)
+-        {
+-            try
+-            {
+-                var validatorResult = await formattingValidator.ValidateAsync(cancellationToken);
+-                if (validatorResult.Failed)
+-                {
+-                    Interlocked.Increment(ref result.FailedFormattingValidation);
+-                    fileIssueLogger.WriteError(
+-                        $"Failed formatting validation.{(string.IsNullOrEmpty(validatorResult.FailureMessage) ? null : "\n" + validatorResult.FailureMessage)}"
+-                    );
+-                }
+-            }
+-            catch (Exception ex)
+-            {
+-                Interlocked.Increment(ref result.ExceptionsValidatingSource);
+-
+-                fileIssueLogger.WriteError(
+-                    "Failed with exception during syntax tree validation.",
+-                    ex
+-                );
+-            }
+-        }
      }
 
      private sealed record PhysicalFile(
@@ -148,14 +200,38 @@
 +}
 --- a/Src/CSharpier.Cli/Server/CSharpierServiceImplementation.cs
 +++ b/Src/CSharpier.Cli/Server/CSharpierServiceImplementation.cs
-@@ -68,7 +68,9 @@
+@@ -68,7 +68,7 @@
                  return new FormatFileResult(Status.UnsupportedFile);
              }
 
 -            var result = await CodeFormatter.FormatAsync(
-+            var result = await TidyFormatter.TryFormatAsync(
-+                formatFileParameter.fileContents, printerOptions, cancellationToken
-+            ) ?? await TidyFormatter.ReferenceAsync(
++            var result = await TidyFormatter.FormatAsync(
                  formatFileParameter.fileContents,
                  printerOptions,
                  cancellationToken
+@@ -80,25 +80,6 @@
+                 {
+                     errorMessage = "File had compilation errors and could not be formatted",
+                 };
+-            }
+-
+-            if (string.IsNullOrEmpty(result.Code))
+-            {
+-                if (!string.IsNullOrEmpty(result.WarningMessage))
+-                {
+-                    return new FormatFileResult(Status.Failed)
+-                    {
+-                        errorMessage = result.WarningMessage,
+-                    };
+-                }
+-
+-                if (!string.IsNullOrEmpty(result.FailureMessage))
+-                {
+-                    return new FormatFileResult(Status.Failed)
+-                    {
+-                        errorMessage = result.FailureMessage,
+-                    };
+-                }
+             }
+
+             return new FormatFileResult(Status.Formatted) { formattedFile = result.Code };

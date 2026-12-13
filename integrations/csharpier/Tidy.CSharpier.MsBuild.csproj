@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0</TargetFrameworks>
-    <Version>1.4.2</Version>
+    <Version>1.4.2.1</Version>
     <Authors>Tidy and CSharpier contributors</Authors>
     <Description>Tidy with the CSharpier 1.4.2 MSBuild targets</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

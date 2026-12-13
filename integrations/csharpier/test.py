@@ -36,6 +36,7 @@ FILES = {
     "Demo.slnx": b'<Solution><Project Path="Demo.csproj"/></Solution>',
     "Foo.props": b"<Project><PropertyGroup><X>y</X></PropertyGroup></Project>",
     "Foo.targets": b'<Project><Target Name="Build"/></Project>',
+    "Wrap.props": b'<Project><PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers" /></Project>',
     "Foo.xml": b"<root><foo/></root>",
     "Foo.xaml": b"<Panel><TextBlock/></Panel>",
     "Foo.axaml": b"<Panel><TextBlock/></Panel>",
@@ -88,7 +89,7 @@ def exercise(directory, tool):
 def msbuild(directory):
     directory.mkdir()
     project = FILES["Demo.csproj"].replace(b"</Project>", b'''<ItemGroup>
-      <PackageReference Include="Tidy.CSharpier.MsBuild" Version="1.4.2" PrivateAssets="all" />
+      <PackageReference Include="Tidy.CSharpier.MsBuild" Version="1.4.2.1" PrivateAssets="all" />
     </ItemGroup></Project>''')
     (directory / "Demo.csproj").write_bytes(project)
     file = directory / "Demo.cs"
@@ -125,14 +126,18 @@ def server(root, tool):
 
 def test(root, reference):
     for package in ("Tidy.CSharpier", "Tidy.CSharpier.MsBuild"):
-        with zipfile.ZipFile(TARGET / f"{package}.1.4.2.nupkg") as archive:
+        with zipfile.ZipFile(TARGET / f"{package}.1.4.2.1.nupkg") as archive:
+            for name in archive.namelist():
+                assert not name.lower().endswith("/csharpier.core.dll"), name
+                if name.endswith((".deps.json", ".nuspec")):
+                    assert b"csharpier.core" not in archive.read(name).lower(), name
             host = next(item for item in archive.namelist() if item.endswith("/CSharpier.dll"))
             prefix = host.removesuffix("CSharpier.dll") + "workers/"
             workers = [item[len(prefix):] for item in archive.namelist() if item.startswith(prefix)]
             assert workers and all(item.count("/") == 1 for item in workers), workers
     os.environ["NUGET_PACKAGES"] = str(root / "packages")
     os.environ["XDG_DATA_HOME"] = str(root / "data")
-    run(root, "dotnet", "tool", "install", "Tidy.CSharpier", "--version", "1.4.2",
+    run(root, "dotnet", "tool", "install", "Tidy.CSharpier", "--version", "1.4.2.1",
         "--source", TARGET, "--tool-path", root / "bin")
     tool = root / "bin" / ("csharpier.exe" if os.name == "nt" else "csharpier")
     result = exercise(root / "candidate", tool)
@@ -151,6 +156,21 @@ def test(root, reference):
     run(root, tool, "format", script, "--no-cache")
     assert " ".join(script.read_text().split()).endswith("n + 1 // return this value")
     run(root, tool, "check", script)
+    script.write_bytes(b'#r "lib.dll"\nvar s="//tidy-script:";\ns.Length')
+    run(root, tool, "format", script, "--no-cache")
+    assert script.read_text().strip().endswith("s.Length")
+    assert '#r "lib.dll"' in script.read_text() and '"//tidy-script:"' in script.read_text()
+    run(root, tool, "check", script)
+    xml = root / "Mixed.xml"
+    content = b'<p a="x > y">Text &amp; <b>bold</b> <![CDATA[<z>]]></p>'
+    xml.write_bytes(b'<r>' + content + b'</r>')
+    run(root, tool, "format", xml, "--no-cache")
+    assert content in xml.read_bytes()
+    run(root, tool, "check", xml)
+    for invalid in (b"<root><unclosed></root>", b'<!DOCTYPE x SYSTEM "file:///ignored"><x/>'):
+        xml.write_bytes(invalid)
+        run(root, tool, "format", xml, "--no-cache", code=1)
+        assert xml.read_bytes() == invalid
     if reference:
         assert run(root, reference, "--version").strip() == b"1.4.2"
         expected = exercise(root / "reference", reference)

@@ -104,7 +104,7 @@ MDX uses the current MDX grammar: HTML comments and autolinks are not MDX syntax
 
 ## CSharpier migration
 
-To keep the `csharpier` command, its runtime configuration, scripts and XML behavior, see the optional [.NET integration](https://github.com/lukeed/tidy/tree/main/integrations/csharpier). It builds a .NET tool and MSBuild package from Tidy and CSharpier 1.4.2. The instructions below cover migration to the standalone `tidy` CLI.
+To keep the `csharpier` command, its runtime configuration, script and XML support, see the optional [.NET integration](https://github.com/lukeed/tidy/tree/main/integrations/csharpier). It builds a .NET tool and MSBuild package from Tidy and the CSharpier 1.4.2 CLI sources, without CSharpier.Core. The instructions below cover migration to the standalone `tidy` CLI.
 
 C# follows CSharpier 1.4.2 and Roslyn 5.12.0, with 100 columns, four-space indentation and the first line ending of each file by default. Its `csharp` config section takes the shared style keys and `generated`, which defaults to `false`.
 

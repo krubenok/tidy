@@ -4,11 +4,10 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
-using CSharpier.Core;
-using CSharpier.Core.CSharp;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace CSharpier.Cli;
 
@@ -18,6 +17,9 @@ internal static class TidyFormatter
     private static readonly SemaphoreSlim Slots = new(Environment.ProcessorCount);
     private static readonly ConcurrentQueue<Process> Idle = new();
     private static readonly UTF8Encoding Utf8 = new(false, true);
+
+    private static readonly CSharpParseOptions Regular = new(LanguageVersion.Preview);
+    private static readonly CSharpParseOptions Script = Regular.WithKind(SourceCodeKind.Script);
 
     private static readonly string Worker = Path.Combine(
         AppContext.BaseDirectory,
@@ -39,70 +41,113 @@ internal static class TidyFormatter
         }
     }
 
-    // In script mode a missing final semicolon returns the value of the expression.
-    // CSharpier 1.4.2 prints that missing token, then fails its own validation.
-    internal static async Task<CodeFormatterResult> ReferenceAsync(
-        string text,
-        PrinterOptions options,
-        CancellationToken token
-    )
-    {
-        var result = await CodeFormatter.FormatAsync(text, options, token);
-        if (
-            options.Formatter != Formatter.CSharpScript
-            || result.Code == text
-            || result.Code.Length == 0
-            || result.ErrorDiagnostics.Any()
-        )
-        {
-            return result;
-        }
-        var script = new CSharpParseOptions(LanguageVersion.Preview, kind: SourceCodeKind.Script);
-        SyntaxToken? Terminator(string code)
-        {
-            var root = CSharpSyntaxTree
-                .ParseText(code, script, cancellationToken: token)
-                .GetCompilationUnitRoot(token);
-            return
-                root.Members.LastOrDefault()
-                    is GlobalStatementSyntax { Statement: ExpressionStatementSyntax statement }
-                ? statement.SemicolonToken
-                : null;
-        }
-        if (
-            Terminator(text) is not { IsMissing: true }
-            || Terminator(result.Code) is not { IsMissing: false } end
-        )
-        {
-            return result;
-        }
-        return new CodeFormatterResult
-        {
-            Code = result.Code.Remove(end.SpanStart, end.Span.Length),
-            ReorderedModifiers = result.ReorderedModifiers,
-            ReorderedUsingsWithDisabledText = result.ReorderedUsingsWithDisabledText,
-            MovedTrailingTrivia = result.MovedTrailingTrivia,
-        };
-    }
+    private static bool IsError(Diagnostic diagnostic) =>
+        diagnostic.Severity == DiagnosticSeverity.Error && diagnostic.Id != "CS1029";
 
-    internal static async Task<CodeFormatterResult?> TryFormatAsync(
+    internal static async Task<CodeFormatterResult> FormatAsync(
         string text,
         PrinterOptions options,
         CancellationToken token,
         bool validate = true
     )
     {
-        if (
-            !HasWorker
-            || options.Formatter != Formatter.CSharp
-            || options.IncludeAST
-            || options.IncludeDocTree
-            || options.Width <= 0
-        )
+        if (options.Width <= 0 || options.IndentSize <= 0)
+            throw new ArgumentException("Invalid formatting dimensions");
+        if (options.Formatter == Formatter.XML)
+            return XmlPrinter.Format(text, options);
+        if (!HasWorker)
+            throw new PlatformNotSupportedException(
+                $"Missing tidy worker for {RuntimeInformation.RuntimeIdentifier}"
+            );
+        var script = options.Formatter == Formatter.CSharpScript;
+        var parseOptions = script ? Script : Regular;
+        CompilationUnitSyntax Parse(string source) =>
+            CSharpSyntaxTree
+                .ParseText(source, parseOptions, cancellationToken: token)
+                .GetCompilationUnitRoot(token);
+        var root = script ? Parse(text) : null;
+        var source = text;
+        var marker = "//tidy-script:";
+        var value = false;
+        if (root != null)
         {
-            return null;
+            while (text.Contains(marker, StringComparison.Ordinal))
+                marker += "_";
+            var edits = new List<TextChange>();
+            foreach (var trivia in root.DescendantTrivia())
+            {
+                if (
+                    trivia.Kind()
+                    is SyntaxKind.ReferenceDirectiveTrivia
+                        or SyntaxKind.LoadDirectiveTrivia
+                )
+                    edits.Add(new(new(trivia.SpanStart, 0), marker));
+            }
+            // A script can return its final expression. Give the regular parser a terminator
+            // only for transport and remove that precise token before checking the result.
+            if (
+                root.Members.LastOrDefault() is GlobalStatementSyntax
+                {
+                    Statement: ExpressionStatementSyntax
+                    {
+                        SemicolonToken.IsMissing: true
+                    } statement
+                }
+            )
+            {
+                value = true;
+                edits.Add(new(new(statement.Expression.Span.End, 0), ";"));
+            }
+            source = root.SyntaxTree.GetText(token).WithChanges(edits).ToString();
         }
+        var formatted = await RunAsync(source, options, token);
+        if (!script && formatted == text)
+            return new() { Code = text };
+        if (script || formatted == null || validate)
+        {
+            root ??= Parse(text);
+            var errors = root.GetDiagnostics().Where(IsError).ToArray();
+            if (errors.Length != 0)
+                return new() { Code = text, ErrorDiagnostics = errors };
+        }
+        if (formatted == null)
+            throw new InvalidDataException("Tidy could not safely format this file.");
+        // The worker checks tree equivalence in every preprocessor branch. Also reject
+        // output that Roslyn diagnoses, even if tidy accepted the original syntax.
+        if (!script && validate && Parse(formatted).GetDiagnostics().Any(IsError))
+            throw new InvalidDataException("Formatted C# failed Roslyn validation.");
+        if (script)
+        {
+            formatted = formatted.Replace(marker, "", StringComparison.Ordinal);
+            if (
+                value
+                && Parse(formatted).Members.LastOrDefault()
+                    is GlobalStatementSyntax { Statement: ExpressionStatementSyntax last }
+            )
+                formatted = formatted.Remove(
+                    last.SemicolonToken.SpanStart,
+                    last.SemicolonToken.Span.Length
+                );
+            var result = Parse(formatted);
+            if (
+                result.GetDiagnostics().Any(IsError)
+                || !SyntaxFactory.AreEquivalent(root, result)
+                || !ScriptDirectives(root!).SequenceEqual(ScriptDirectives(result))
+            )
+                throw new InvalidDataException("Formatting changed script syntax.");
+        }
+        return new() { Code = formatted };
+    }
 
+    private static IEnumerable<string> ScriptDirectives(CompilationUnitSyntax root) =>
+        root.DescendantTrivia().Where(t => t.IsDirective).Select(t => t.ToString().Trim());
+
+    private static async Task<string?> RunAsync(
+        string text,
+        PrinterOptions options,
+        CancellationToken token
+    )
+    {
         string? formatted;
         await Slots.WaitAsync(token);
         Process? worker = null;
@@ -141,29 +186,7 @@ internal static class TidyFormatter
             }
         }
 
-        if (formatted == null)
-        {
-            return null;
-        }
-        if (validate && formatted != text)
-        {
-            // Only CSharpier knows its reorder flags. Try its strict comparison first.
-            // If that fails, let the reference printer and validator handle this file.
-            var comparer = new SyntaxNodeComparer(
-                text,
-                formatted,
-                false,
-                false,
-                false,
-                SourceCodeKind.Regular,
-                token
-            );
-            if (!string.IsNullOrEmpty(await comparer.CompareSourceAsync(token)))
-            {
-                return null;
-            }
-        }
-        return new CodeFormatterResult { Code = formatted };
+        return formatted;
     }
 
     private static async Task<string?> ExchangeAsync(

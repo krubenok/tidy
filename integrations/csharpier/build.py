@@ -33,7 +33,7 @@ def build(source, stage, extra):
     # Only read committed files. Never edit or build in the caller's checkout.
     archive = stage / "cli.zip"
     run("git", "archive", "--format=zip", "-o", archive, REVISION, "Src/CSharpier.Cli",
-        "Src/CSharpier.MsBuild/build", "Nuget", "Directory.Build.props",
+        "Src/CSharpier.MsBuild/build", "Nuget/Build.props", "Directory.Build.props",
         "Directory.Packages.props", "LICENSE", "logo.png", cwd=source)
     shutil.unpack_archive(archive, stage)
     cli = stage / "Src/CSharpier.Cli"
@@ -59,21 +59,31 @@ def build(source, stage, extra):
         (folder / name).chmod(0o755)
         digest.update(platform.encode())
         digest.update(executable.read_bytes())
-    shutil.copy2(ROOT / "TidyFormatter.cs", cli)
     shutil.copy2(stage / "LICENSE", cli / "CSharpier.LICENSE")
     shutil.copy2(ROOT.parent.parent / "license", cli / "Tidy.LICENSE")
     shutil.copy2(ROOT / "readme.md", stage / "Nuget/README.md")
     replace(project, "net10.0;net11.0", "net10.0")
+    # No friend assembly access is needed. Do not sign our CLI with the upstream key.
+    replace(project, "<SignAssembly>True</SignAssembly>", "")
+    replace(project, "<AssemblyOriginatorKeyFile>../../Nuget/csharpier.snk</AssemblyOriginatorKeyFile>", "")
+    replace(project, '<PackageReference Include="StrongNamer" />', "")
     replace(project, "<PackageId>CSharpier</PackageId>", """<PackageId>Tidy.CSharpier</PackageId>
+    <PackageVersion>1.4.2.1</PackageVersion>
     <Description>Tidy with the CSharpier 1.4.2 CLI</Description>
     <RepositoryUrl>https://github.com/lukeed/tidy</RepositoryUrl>
     <Authors>Tidy and CSharpier contributors</Authors>""")
     replace(project, '<ProjectReference Include="..\\CSharpier.Core\\CSharpier.Core.csproj" />',
-            '''<PackageReference Include="CSharpier.Core" VersionOverride="1.4.2" />
+            '''<PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.12.0" />
     <None Update="workers/**/*;*.LICENSE" CopyToOutputDirectory="PreserveNewest" />''')
     patch = ROOT / "cli.patch"
     run("git", "apply", patch, cwd=stage)
-    digest.update((ROOT / "TidyFormatter.cs").read_bytes())
+    for path in cli.rglob("*.cs"):
+        text = path.read_text(encoding="utf-8-sig")
+        text = re.sub(r"^using CSharpier[.]Core[.\w]*;\n", "", text, flags=re.M)
+        path.write_text(text.replace("DebugLogger.Log(", "System.Diagnostics.Debug.WriteLine("), encoding="utf-8")
+    for path in sorted(ROOT.glob("*.cs")):
+        shutil.copy2(path, cli)
+        digest.update(path.read_bytes())
     digest.update(patch.read_bytes())
     replace(cli / "FormattingCache.cs", "WORKER_HASH", digest.hexdigest()[:16])
     # Run the SDK outside the reference repo's global.json.

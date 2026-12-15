@@ -18,7 +18,7 @@ tidy formats these, all from the same binary. Nothing to install, nothing to reg
 | JSON, JSONC, JSON5                           | Prettier                 |
 | YAML                                         | Prettier                 |
 | GraphQL                                      | Prettier                 |
-| Markdown                                     | Prettier                 |
+| Markdown, MDX                                | Prettier                 |
 | XML, SVG                                     | `@prettier/plugin-xml`   |
 | TOML                                         | taplo                    |
 | Dockerfiles                                  | dprint-plugin-dockerfile |
@@ -45,6 +45,7 @@ Walking a folder, tidy picks up:
 | TOML                   | `.toml`                                                                                                            |
 | GraphQL                | `.graphql`, `.gql`, `.graphqls`                                                                                    |
 | Markdown               | `.md`, `.markdown`                                                                                                 |
+| MDX                    | `.mdx`                                                                                                             |
 | MJML                   | `.mjml`                                                                                                            |
 | Dockerfile             | `Dockerfile`, `Containerfile`, `Dockerfile.dev`, `.dockerfile`                                                     |
 | INI                    | `.ini`, `.cfg`, `.editorconfig`, `.npmrc`, `.gitconfig`, `.gitmodules`, and the rest `prettier-plugin-ini` formats |
@@ -64,7 +65,7 @@ $ cat config | tidy up --stdin --lang ini
 
 `--lang` takes the name you would put on a code fence, the same names tidy reads from the code blocks of Markdown:
 
-`css`, `scss`, `sass`, `less`, `html`, `vue`, `astro`, `svelte`, `mjml`, `hbs`, `tempura`, `js`, `jsx`, `ts`, `tsx`, `json`, `jsonc`, `json5`, `yaml`, `toml`, `md`, `graphql`, `dockerfile`, `ini`, `gitconfig`, `cs`.
+`css`, `scss`, `sass`, `less`, `html`, `vue`, `astro`, `svelte`, `mjml`, `hbs`, `tempura`, `js`, `jsx`, `ts`, `tsx`, `json`, `jsonc`, `json5`, `yaml`, `toml`, `md`, `mdx`, `graphql`, `dockerfile`, `ini`, `gitconfig`, `cs`.
 
 Other names work too, such as `javascript`, `typescript`, `yml`, `handlebars`, `markdown` and `csharp`. So does a file extension, such as `xml`, `svg` or `mts`: tidy takes the language a file with that extension would get.
 
@@ -92,6 +93,14 @@ A line can break only where Sass allows it, and that depends on the compiler, so
 In Vue and Astro, a `<style lang="sass">` starts at the margin, whatever `indentBlocks` says: Vite hands it to Sass as it is written, and Sass rejects an indented first line. tidy removes indentation that every line of the block shares, so a block indented with the markup builds after formatting.
 
 tidy reads indentation as Dart Sass does, and rejects what Dart Sass rejects there: a first line that is indented, children that are not indented the same, and tabs mixed with spaces.
+
+## MDX
+
+MDX is parsed natively, not treated as Markdown or sent to an external formatter. It supports JavaScript imports and exports, JSX components and fragments, expressions, Markdown children inside JSX, GFM tables, and fenced code.
+
+The `markdown` section controls prose and line width; `js` controls JavaScript, JSX attributes and indentation. Shared settings, including EditorConfig's width and indentation, reach both. `embedded: false` leaves fenced code alone, but still formats MDX's own JavaScript and JSX.
+
+MDX uses the current MDX grammar: HTML comments and autolinks are not MDX syntax; use JSX comments (`{/* comment */}`) and Markdown links instead. JavaScript, not TypeScript, is the language of MDX expressions and ESM. Invalid MDX is rejected without returning partial output. Markdown cosmetics can differ from Prettier; significant whitespace inside JSX is preserved.
 
 ## C#
 

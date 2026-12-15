@@ -23,6 +23,7 @@ export type Lang =
   | "yaml"
   | "toml"
   | "md"
+  | "mdx"
   | "graphql"
   | "xml"
   | "dockerfile"

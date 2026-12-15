@@ -582,6 +582,8 @@ pub fn of(language: crate::Language) -> &'static str {
     Language::Xml => "xml",
     Language::Yaml => "yaml",
     Language::Markdown => "markdown",
+    #[cfg(feature = "mdx")]
+    Language::Mdx => "markdown",
     Language::Dockerfile => "dockerfile",
     Language::Ini(_) => "ini",
     Language::Graphql => "graphql",

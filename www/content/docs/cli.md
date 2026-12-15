@@ -95,7 +95,7 @@ When git names no file tidy can format, the run succeeds and prints nothing. A c
 | `--include-generated` | Format generated C# filenames and headers too; overrides `csharp.generated`.                                                |
 | `--threads <n>`       | How many files to format at once. Defaults to one per core; `1` uses a single thread.                                       |
 
-`--lang` takes the name a code fence would: `css`, `scss`, `less`, `html`, `vue`, `astro`, `svelte`, `mjml`, `hbs`, `tempura`, `js`, `jsx`, `ts`, `tsx`, `json`, `jsonc`, `json5`, `yaml`, `toml`, `md`, `graphql`, `dockerfile`, `ini` or `gitconfig`, and their other names, such as `typescript`, `yml` or `markdown`. It also takes a file extension, such as `xml`, `svg`, `cs` or `mts`. See [Languages](/docs/languages/#language-names).
+`--lang` takes the name a code fence would: `css`, `scss`, `less`, `html`, `vue`, `astro`, `svelte`, `mjml`, `hbs`, `tempura`, `js`, `jsx`, `ts`, `tsx`, `json`, `jsonc`, `json5`, `yaml`, `toml`, `md`, `mdx`, `graphql`, `dockerfile`, `ini` or `gitconfig`, and their other names, such as `typescript`, `yml` or `markdown`. It also takes a file extension, such as `xml`, `svg`, `cs` or `mts`. See [Languages](/docs/languages/#language-names).
 
 When tidy walks a folder it skips `node_modules`, every folder whose name starts with `.`, and, inside a git repository, what git ignores: the `.gitignore` files, `.git/info/exclude` and your global excludes file. `--hidden` opts into hidden folders at any depth, but not `.git` or `node_modules`. `--no-gitignore` disables Git ignore rules, not the other exclusions. Explicit paths bypass those traversal rules, but still obey `--include`, `--exclude` and the generated C# policy.
 

@@ -43,7 +43,6 @@ let langs = [
   "yaml",
   "toml",
   "md",
-  "mdx",
   "graphql",
   "xml",
   "dockerfile",

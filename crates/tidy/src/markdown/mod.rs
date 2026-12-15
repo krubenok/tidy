@@ -15,7 +15,7 @@ mod front;
 mod opener;
 mod options;
 mod table;
-pub(crate) mod width;
+mod width;
 mod wrap;
 mod writer;
 

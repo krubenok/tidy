@@ -34,8 +34,7 @@
 // - a naive formatter on @lukeed/html, as a floor for HTML in JavaScript.
 //
 // "all" is every corpus in one tree but Astro, which bun fmt only formats through Prettier, C# and Sass, which
-// neither formats, MDX, which not every incumbent supports, and Svelte, whose embedded code is always formatted,
-// and "all-but-xml" also leaves out XML, which bun fmt doesn't format. Prettier skips the TOML files
+// neither formats, and Svelte, whose embedded code is always formatted, and "all-but-xml" also leaves out XML, which bun fmt doesn't format. Prettier skips the TOML files
 // in both, and there is no Prettier row for TOML.
 //
 // Each corpus's results go to bench/results/format/<corpus>.md.
@@ -237,10 +236,6 @@ let sources: Record<
     repo,
     extensions: ["md"],
   })),
-  mdx: ["storybook", "starlight"].map((repo) => ({
-    repo,
-    extensions: ["mdx"],
-  })),
   csharp: [
     "Newtonsoft.Json",
     "AutoMapper",
@@ -303,15 +298,6 @@ async function parses(file: string, source: string, path: string) {
     } catch {
       return false;
     }
-    // Prettier's older MDX grammar accepts malformed expressions and legacy HTML.
-    // Time formatting of current MDX, not fast error returns.
-    if (file.endsWith(".mdx")) {
-      try {
-        tidyFormat(source, { lang: "mdx", embedded: false });
-      } catch {
-        return false;
-      }
-    }
   }
   let parser = parsers[extname(file)] ?? { filepath: file };
   return prettierApi.format(source, parser).then(
@@ -337,7 +323,6 @@ let parsers: Record<string, Record<string, unknown>> = {
   ".svg": { parser: "xml", plugins: ["@prettier/plugin-xml"] },
   ".xsl": { parser: "xml", plugins: ["@prettier/plugin-xml"] },
   ".md": { parser: "markdown" },
-  ".mdx": { parser: "mdx" },
   ".graphql": { parser: "graphql" },
   ".gql": { parser: "graphql" },
   ".yml": { parser: "yaml" },
@@ -386,7 +371,6 @@ let corpora = Object.keys(sources).filter(
     name !== "astro" &&
     name !== "csharp" &&
     name !== "sass" &&
-    name !== "mdx" &&
     name !== "svelte",
 );
 for (let name of [...corpora, "pages", "graphql"]) {
@@ -496,7 +480,6 @@ let embeds = [
   "pages",
   "handlebars",
   "markdown",
-  "mdx",
 ];
 
 /** What each tool is, with its version. */
@@ -563,7 +546,6 @@ let formats: Record<string, string[]> = {
     "toml",
     "graphql",
     "markdown",
-    "mdx",
     "all",
     "all-but-xml",
   ],
@@ -618,7 +600,6 @@ let names = [
   "graphql",
   "xml",
   "markdown",
-  "mdx",
   "csharp",
 ];
 let rows: string[] = [];

@@ -59,8 +59,6 @@ $ tidy check --changed=origin/main
 
 ## MSBuild
 
-### Check on build
-
 Copy `integrations/msbuild/Tidy.targets` from your tidy checkout into `eng/` and put the pinned tidy executable on `PATH`. Import the file in the repository's `Directory.Build.targets`:
 
 ```xml [Directory.Build.targets]
@@ -72,36 +70,15 @@ Copy `integrations/msbuild/Tidy.targets` from your tidy checkout into `eng/` and
 </Project>
 ```
 
-`dotnet build` now runs `tidy check` before each C# project builds. A formatting difference or parse error fails the build. The target runs once per project across target frameworks and skips design-time builds. It walks the project directory for `.cs` files, excluding `bin` and `obj`. Linked files outside the directory are outside the walk. The usual tidy configuration, ignore rules and generated-file policy apply.
+`dotnet build` runs `tidy check` once per C# project across target frameworks, skipping design-time builds. It checks `.cs` files under the project directory except in `bin` and `obj`. A formatting difference or parse error fails the build.
 
-- Set `TidyPath` to an absolute executable path to override `PATH`.
-- Pass `-p:TidyBypass=true` to skip a check.
-- Pass `-p:TidyCheck=false` to run `tidy up` and rewrite files before compiling.
+Set `TidyPath` to use a specific executable. Pass `-p:TidyBypass=true` to skip the check or `-p:TidyCheck=false` to rewrite files before compiling.
 
-### Check once per solution
-
-For nested projects or projects sharing a directory, use one repository check instead of importing the target. This avoids repeated checks and concurrent writes during parallel builds. Save this project as `eng/Tidy.proj` and put the pinned tidy binary on `PATH`.
-
-```xml [eng/Tidy.proj]
-<Project>
-  <PropertyGroup>
-    <TidyPath Condition="'$(TidyPath)' == ''">tidy</TidyPath>
-  </PropertyGroup>
-  <Target Name="Check">
-    <Exec
-      WorkingDirectory="$(MSBuildThisFileDirectory).."
-      Command="&quot;$(TidyPath)&quot; check . --include &quot;*.cs&quot; --exclude &quot;**/{bin,obj}/**&quot;"
-    />
-  </Target>
-</Project>
-```
+If projects share or nest directories, skip the import and run one check at the repository root before building. This avoids repeated checks and concurrent writes.
 
 ```sh
-$ dotnet msbuild eng/Tidy.proj -t:Check
-$ dotnet build
+$ tidy check . --include "*.cs" --exclude "**/{bin,obj}/**"
 ```
-
-The check fails the build step on any nonzero exit and never rewrites source. To select a binary outside `PATH`, pass `-p:TidyPath=/absolute/path/to/tidy`. Use the same exclusions as your [CSharpier migration](/docs/languages/#csharpier-migration). Keep this as a separate CI step so it runs once, even when projects build in parallel.
 
 ## Other services
 

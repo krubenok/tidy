@@ -101,13 +101,13 @@ When tidy walks a folder it skips `node_modules`, every folder whose name starts
 
 The file filters use gitignore-style globs relative to the current directory. A pattern without a slash, such as `*.cs`, matches at any depth. Quote globs so the shell doesn't expand them. Includes are alternatives, and exclusions always win. Filters narrow directories, named files, `--staged`, `--changed` and `--stdin=<path>` alike; an excluded stdin buffer is returned unchanged. Bare `--stdin` cannot be filtered without a path. Filters do not force a parser or enable unsupported languages.
 
-For example, check C# and project XML without touching JavaScript, JSON or other supported languages:
+To check C# and project files together, run
 
 ```sh
 $ tidy check . --include "*.cs" --include "*.{csproj,props,targets,slnx}" --exclude "**/{bin,obj}/**"
 ```
 
-Use the same filters with `up` to rewrite those files. `--lang cs` is not a file filter: it forces the C# parser on the selected input. See [CSharpier migration](/docs/languages/#csharpier-migration) and [Ignoring code](/docs/ignore/).
+Use the same filters with `up` to rewrite the files. `--lang` forces one parser on every selected file. See [Ignoring code](/docs/ignore/).
 
 ## Config
 
@@ -126,7 +126,9 @@ If a Prettier or oxfmt config is in this folder, `tidy init` migrates it: each o
 
 An omitted oxfmt `printWidth` stays unset, so per-file EditorConfig widths still apply. Without an explicit width or EditorConfig setting, oxfmt's fallback is 100; tidy keeps its own language defaults. `init` reports that difference.
 
-CSharpier's `.csharpierrc` (JSON or YAML), `.csharpierrc.json`, `.csharpierrc.yaml` and `.csharpierrc.yml` migrate through the same command. `printWidth`, `indentSize`, `useTabs` and `endOfLine` become `csharp.width`, `csharp.indent`, `csharp.tabs` and `csharp.eol`; `auto` leaves C#'s automatic line endings unset. These settings never change another language. For recursive C# overrides such as `src/**/*.cs`, `tidy init` can also write nested configs. It prints exclusion flags for simple `.csharpierignore` rules and reports XML options and ambiguous patterns for review. See [CSharpier migration](/docs/languages/#csharpier-migration).
+For CSharpier, `tidy init` reads `.csharpierrc` (JSON or YAML) or the same name with `.json`, `.yaml` or `.yml`. It maps `printWidth`, `indentSize`, `useTabs` and `endOfLine` to `width`, `indent`, `tabs` and `eol` under `csharp`. An `auto` line ending leaves `eol` unset.
+
+An override like `src/**/*.cs` writes a config in `src` if the folder exists. Nested configs replace the parent. Review the suggested `--exclude` flags for `.csharpierignore` and use them with both `check` and `up`. A negated rule suppresses suggestions because exclusions always win.
 
 ```sh
 $ tidy init
@@ -136,7 +138,7 @@ tidy: .prettierrc.json: the plugin `prettier-plugin-tailwindcss`: tidy runs no p
 
 It reads `.prettierrc` in JSON or YAML, `.prettierrc.json`, `.json5`, `.yaml`, `.yml` and `.toml`, the `prettier` key of `package.json`, `.oxfmtrc.json` and `.oxfmtrc.jsonc`, and the JavaScript and TypeScript configs of both: `prettier.config.js`, `oxfmt.config.ts` and the rest. It reads a script without running it, so a value that only running it would tell, such as a spread or a function call, doesn't carry over, and tidy says on which line. If there is more than one config, `--from <file>` picks one; it also takes a config in another folder.
 
-Without a config to migrate, it writes every option whose default is the same in every language. It leaves out `width`, `whitespace`, `indent` and `eol`, because a value at the top level would change language-specific defaults, including C#'s 100 columns, four spaces and automatic line endings.
+Without a config to migrate, it writes every option whose default is the same in every language. It leaves out `width`, `whitespace`, `indent` and `eol`, because their defaults vary by language.
 
 ## Style
 

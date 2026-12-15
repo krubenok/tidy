@@ -59,7 +59,28 @@ $ tidy check --changed=origin/main
 
 ## MSBuild
 
-For a solution with several projects or target frameworks, check the repository once before building it. Save this project as `eng/Tidy.proj` and put the pinned tidy binary on `PATH`.
+### Check on build
+
+Copy `integrations/msbuild/Tidy.targets` from your tidy checkout into `eng/` and put the pinned tidy executable on `PATH`. Import the file in the repository's `Directory.Build.targets`:
+
+```xml [Directory.Build.targets]
+<Project>
+  <PropertyGroup>
+    <TidyEnabled>true</TidyEnabled>
+  </PropertyGroup>
+  <Import Project="eng/Tidy.targets" />
+</Project>
+```
+
+`dotnet build` now runs `tidy check` before each C# project builds. A formatting difference or parse error fails the build. The target runs once per project across target frameworks and skips design-time builds. It walks the project directory for `.cs` files, excluding `bin` and `obj`. Linked files outside the directory are outside the walk. The usual tidy configuration, ignore rules and generated-file policy apply.
+
+- Set `TidyPath` to an absolute executable path to override `PATH`.
+- Pass `-p:TidyBypass=true` to skip a check.
+- Pass `-p:TidyCheck=false` to run `tidy up` and rewrite files before compiling.
+
+### Check once per solution
+
+For nested projects or projects sharing a directory, use one repository check instead of importing the target. This avoids repeated checks and concurrent writes during parallel builds. Save this project as `eng/Tidy.proj` and put the pinned tidy binary on `PATH`.
 
 ```xml [eng/Tidy.proj]
 <Project>

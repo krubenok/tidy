@@ -137,10 +137,15 @@ fn choice(
 /// The options every language takes, at the top level and in any section.
 pub fn shared() -> Vec<Opt> {
   vec![
-    count("width", 80, "The line width the printer fits to. 120 for Dockerfiles."),
-    count("indent", 2, "The width of one indent."),
+    count("width", 80, "The line width the printer fits to. 120 for Dockerfiles, 100 for C#."),
+    count("indent", 2, "The width of one indent. 4 for C#."),
     flag("tabs", false, "Indent with tabs."),
-    choice("eol", &["lf", "crlf", "cr"], "lf", "The line ending to write."),
+    choice(
+      "eol",
+      &["lf", "crlf", "cr"],
+      "lf",
+      "The line ending to write. C# keeps the first one of each file by default.",
+    ),
     choice(
       "whitespace",
       &["strict", "auto", "ignore"],
@@ -209,6 +214,11 @@ fn tailwind() -> Opt {
 /// The options of one language, beyond the shared ones.
 pub fn section(name: &str) -> Vec<Opt> {
   match name {
+    "csharp" => vec![flag(
+      "generated",
+      false,
+      "Format C# files with generated filenames or auto-generated headers too.",
+    )],
     "js" => vec![
       flag("semi", true, "End statements with a semicolon."),
       flag("jsxSingleQuote", false, "Single quotes in JSX attributes."),
@@ -477,6 +487,7 @@ const ALL: &[&str] = &[
   "dockerfile",
   "ini",
   "graphql",
+  "csharp",
   "js",
 ];
 
@@ -508,6 +519,7 @@ fn title(section: &str) -> &str {
     "dockerfile" => "Dockerfiles",
     "ini" => "INI",
     "graphql" => "GraphQL",
+    "csharp" => "C#",
     "js" => "JavaScript and TypeScript",
     other => other,
   }
@@ -573,6 +585,8 @@ pub fn of(language: crate::Language) -> &'static str {
     Language::Dockerfile => "dockerfile",
     Language::Ini(_) => "ini",
     Language::Graphql => "graphql",
+    #[cfg(feature = "csharp")]
+    Language::Csharp => "csharp",
     #[cfg(feature = "js")]
     Language::Js(_) => "js",
     #[cfg(feature = "astro")]

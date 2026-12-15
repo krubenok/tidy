@@ -57,6 +57,31 @@ $ tidy check --changed=origin/main
 
 `--changed` asks git which files differ from that ref, including ones you have not committed, and formats only those. See [CLI](/docs/cli/#only-what-git-says-changed).
 
+## MSBuild
+
+For a solution with several projects or target frameworks, check the repository once before building it. Save this project as `eng/Tidy.proj` and put the pinned tidy binary on `PATH`.
+
+```xml [eng/Tidy.proj]
+<Project>
+  <PropertyGroup>
+    <TidyPath Condition="'$(TidyPath)' == ''">tidy</TidyPath>
+  </PropertyGroup>
+  <Target Name="Check">
+    <Exec
+      WorkingDirectory="$(MSBuildThisFileDirectory).."
+      Command="&quot;$(TidyPath)&quot; check . --include &quot;*.cs&quot; --exclude &quot;**/{bin,obj}/**&quot;"
+    />
+  </Target>
+</Project>
+```
+
+```sh
+$ dotnet msbuild eng/Tidy.proj -t:Check
+$ dotnet build
+```
+
+The check fails the build step on any nonzero exit and never rewrites source. To select a binary outside `PATH`, pass `-p:TidyPath=/absolute/path/to/tidy`. Use the same exclusions as your [CSharpier migration](/docs/languages/#csharpier-migration). Keep this as a separate CI step so it runs once, even when projects build in parallel.
+
 ## Other services
 
 tidy is one binary and one command, so it fits anywhere:

@@ -1,6 +1,6 @@
 # C#
 
-tidy formats C# as [CSharpier](https://github.com/belav/csharpier) 1.4.2 does, which parses with Roslyn 5.12.0. The
+tidy formats C# as [CSharpier](https://github.com/belav/csharpier) 1.4.3 does, which parses with Roslyn 5.12.0. The
 goal is CSharpier's output, byte for byte, for every file that Roslyn parses without errors.
 
 ```text
@@ -67,7 +67,7 @@ they must return to an earlier interpretation. Otherwise handles into the discar
 
 ## The oracle
 
-`tests/oracle/csharp/roslyn` is a .NET program that parses with Roslyn 5.12.0 and formats with CSharpier 1.4.2, and
+`tests/oracle/csharp/roslyn` is a .NET program that parses with Roslyn 5.12.0 and formats with CSharpier 1.4.3, and
 `tests/oracle/csharp` compares tidy with what it writes. With the .NET 10 SDK:
 
 ```sh
@@ -78,6 +78,7 @@ $ dotnet run -c Release -- doc --tabs <file>    # CSharpier's doc, as DocSeriali
 $ cd ..
 $ cargo run --release -- trees ../../../target/csharp/fixtures/trees ../../../crates/tidy/tests/fixtures/csharp
 $ cargo run --release -- fixtures ../../../target/csharp/fixtures/trees
+$ cargo run --release -- files --tabs=auto ../../../crates/tidy/tests/fixtures/csharp ../../../target/csharp/fixtures/expected
 $ cargo run --release -- doc <file>.tree
 ```
 
@@ -95,7 +96,7 @@ the .NET oracle does; the library still receives UTF-8 text. `cargo test` in `te
 paths.
 
 Output parity does not imply idempotence: `UsingDirectives_CSharpierIgnore4`, `6` and `7` change on a second
-format in both tidy and CSharpier 1.4.2. So does `=> $"""…{hole}…"""` when the hole is too long for its line:
+format in both tidy and CSharpier 1.4.3. So does `=> $"""…{hole}…"""` when the hole is too long for its line:
 the first format breaks the hole, and the second prints the now multi-line string as it is and moves it after the
 `=>`. Compare repeated output with the reference too, rather than assuming every reference fixture is a fixed point.
 

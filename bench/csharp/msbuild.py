@@ -21,7 +21,7 @@ with TemporaryDirectory() as directory:
     (root / "Tidy.targets").write_bytes(targets.read_bytes())
     (root / "Directory.Build.targets").write_text("""<Project>
   <ItemGroup>
-    <PackageReference Include="CSharpier.MsBuild" Version="1.4.2" PrivateAssets="all" />
+    <PackageReference Include="CSharpier.MsBuild" Version="1.4.3" PrivateAssets="all" />
   </ItemGroup>
   <Import Project="Tidy.targets" />
 </Project>

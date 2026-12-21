@@ -5,8 +5,7 @@ use SyntaxKind as K;
 
 /// `Node.Print`.
 pub(crate) fn print<'a>(node: Node<'a>, c: &mut Context<'a>) {
-  if c.state.printing_depth > 200 {
-    c.state.too_deep = true;
+  if !c.stack.has_room() {
     return c.null();
   }
   if c.ignores && csharpier_ignore::is_node_ignored(node) {
@@ -20,9 +19,7 @@ pub(crate) fn print<'a>(node: Node<'a>, c: &mut Context<'a>) {
       c.text(unformatted_code)
     };
   }
-  c.state.printing_depth += 1;
   dispatch(node, c);
-  c.state.printing_depth -= 1;
 }
 
 /// `Node.Print` of a node that may be missing.

@@ -1,4 +1,4 @@
-//! C#, with CSharpier 1.4.2's formatting tests in `fixtures/csharp`: `X.test` prints as `X.expected.test`, or as itself
+//! C#, with CSharpier 1.4.3's formatting tests in `fixtures/csharp`: `X.test` prints as `X.expected.test`, or as itself
 //! if there's none, with tabs if its name ends with `_Tabs`, as CSharpier's tests run. `tests/oracle/csharp` compares
 //! tidy with CSharpier on any folder.
 
@@ -65,7 +65,7 @@ fn prints_what_csharpier_prints() {
       Err(error) => failed.push(format!("{stem}: {error}")),
     }
   }
-  assert_eq!(count, 217, "CSharpier 1.4.2 input fixtures");
+  assert_eq!(count, 217, "CSharpier 1.4.3 input fixtures");
   assert!(failed.is_empty(), "{} of {count} differ:\n{}", failed.len(), failed.join("\n"));
   // CSharpier prints these differently when it formats its own output again, as tidy does: their `csharpier-ignore`
   // ranges move among the usings that CSharpier sorts.
@@ -77,6 +77,30 @@ const UNSTABLE: &[&str] = &[
   "UsingDirectives_CSharpierIgnore6",
   "UsingDirectives_CSharpierIgnore7",
 ];
+
+// CSharpier 1.4.3 exercises these trailing lambdas at depth 40. Reprinting each nested body twice
+// would make even this short input take exponential time.
+#[test]
+fn formats_deeply_nested_trailing_lambdas() {
+  for (start, middle, end) in [
+    ("Call(1, () => { ", "", "}); "),
+    ("Call(1, () => ", "1", ")"),
+    ("Call(1, value => ", "1", ")"),
+  ] {
+    let input =
+      format!("class C {{ void M() {{ {}{middle}{}; }} }}", start.repeat(40), end.repeat(40));
+    let output = format(&input, &Options::default()).unwrap();
+    assert_eq!(output.matches("=>").count(), 40);
+    assert_eq!(format(&output, &Options::default()).unwrap(), output);
+  }
+}
+
+#[test]
+fn prints_binary_chains_past_the_old_depth_limit() {
+  let input = format!("var s = \"x\"{};", " + \"x\"".repeat(249));
+  let expected = format!("var s =\n    \"x\"{};\n", "\n    + \"x\"".repeat(249));
+  assert_eq!(format(&input, &Options::default()).unwrap(), expected);
+}
 
 #[test]
 fn keeps_line_breaks_and_byte_order_marks() {

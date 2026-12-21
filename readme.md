@@ -7,7 +7,7 @@ tidy is a code formatter written in Rust. It's a single binary that prints what 
 It's _fast_.<br>On a 12,000-file corpus of every language (except XML), tidy checks everything in 280ms. bun fmt takes 569ms. oxfmt 1.2s. Prettier 18.5s.
 
 - **Matches Prettier**<br>100% of 3,906 JavaScript files and 3,308 of 3,309 TypeScript files in the bench corpus (with JSDoc formatting off)
-- **Matches CSharpier for C#**<br>all 217 of CSharpier's formatting tests, and 22,009 of 22,009 files of ten C# repositories, as CSharpier 1.4.2 prints them
+- **Matches CSharpier for C#**<br>all 217 C# formatting fixtures and 10,651 of 10,651 files accepted by CSharpier 1.4.3 across seven repositories
 - **Formats the code inside your code**<br>styles and scripts in HTML, Vue, Astro and Svelte, Markdown code blocks and front matter, CSS, GraphQL, HTML and Markdown in JS templates
 - **Sorts Tailwind CSS classes**<br>as prettier-plugin-tailwindcss does, in markup, JSX and `@apply`, with no JavaScript: it reads your theme from your style sheet
 - **Configurable, if needed**<br>Reads `tidy.json`, `tidy.jsonc` or `tidy.toml`, plus `.editorconfig`

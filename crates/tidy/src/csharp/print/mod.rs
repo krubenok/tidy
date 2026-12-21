@@ -69,7 +69,7 @@ fn print_in(
   let stream = buffers.stream(tree.text().is_ascii());
   let mut context = Context::new(bump, stream, options.end_of_line, tree.text());
   node::print(tree.root(), &mut context);
-  if context.state.too_deep {
+  if context.stack.ran_out() {
     return Err(Error::TooDeep);
   }
   buffers.print(context.out, options, output);
@@ -100,6 +100,7 @@ pub(crate) struct Context<'a> {
   /// `LineEnding`.
   pub line_ending: &'a str,
   pub state: State<'a>,
+  stack: crate::stack::Stack,
   /// Whether the text has `csharpier-ignore` comments: if not, nodes needn't be checked for them.
   pub ignores: bool,
   next_id: u32,
@@ -114,9 +115,6 @@ pub(crate) struct Context<'a> {
 /// `PrintingContextState`.
 #[derive(Default)]
 pub(crate) struct State<'a> {
-  pub printing_depth: u32,
-  /// Set where CSharpier throws `InTooDeepException`.
-  pub too_deep: bool,
   pub next_trivia_needs_line: bool,
   pub in_interpolated_string: bool,
   /// `TrailingComma`: a trailing comment, and the comma to print before it.
@@ -130,6 +128,7 @@ impl<'a> Context<'a> {
       out,
       line_ending: bump.alloc_str(line_ending),
       state: State::default(),
+      stack: crate::stack::Stack::new(),
       ignores: crate::strings::index_of(text.as_bytes(), b"csharpier-ignore").is_some(),
       next_id: 0,
       #[cfg(tidy_bench)]

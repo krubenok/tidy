@@ -4,13 +4,13 @@ Incremental Release builds of [Serilog](https://github.com/serilog/serilog/tree/
 
 | Build                   |  Median |         Range |
 | ----------------------- | ------: | ------------: |
-| Both checks disabled    | 1.075 s | 0.983–1.127 s |
-| Tidy.targets            | 1.107 s | 1.000–1.252 s |
-| CSharpier.MsBuild 1.4.2 | 2.014 s | 1.926–2.170 s |
+| Both checks disabled    | 0.776 s | 0.714–0.830 s |
+| Tidy.targets            | 0.879 s | 0.791–0.959 s |
+| CSharpier.MsBuild 1.4.3 | 1.424 s | 1.396–1.489 s |
 
-The median build with tidy took 45% less time than with CSharpier. The baseline and tidy ranges overlap. Both integrations were installed in all three runs, with only the named check enabled. The script verifies each formatter invocation in the build log. CSharpier excludes XML and project files to match tidy's C# selection.
+The median build with tidy took 38% less time than with CSharpier. The baseline and tidy ranges overlap. Both integrations were installed in all three runs, with only the named check enabled. The script verifies each formatter invocation in the build log. CSharpier excludes XML and project files to match tidy's C# selection.
 
-Linux x64, Intel Xeon Platinum 8573C, four-CPU quota, .NET SDK 10.0.405, tidy release binary from `288cdff`. One warmup per mode, then six runs each, reversing the order each round.
+Linux x64, Intel Xeon Platinum 8573C, four-CPU quota, .NET SDK 10.0.404, tidy release binary from `2e1e6ab`. One warmup per mode, then six runs each, reversing the order each round.
 
 From the repository root with Git, Python 3 and the .NET 10 SDK on PATH:
 

@@ -1,15 +1,12 @@
-# Formatters: C#, in memory
+# C# formatters in memory
 
-9863 files, 85.5 MiB, already in memory. Each tool formats every file once to warm up, then once per run; a time is the best of 5 runs. Each tidy worker keeps one `csharp::Formatter`, as `tidy check` does, and CSharpier calls `CSharpFormatter.Format`, as its CLI does. Neither starts a process or reads or writes a file.
+On the [seven-project corpus](csharp.md), both formatters processed 10,656 files and rejected the same five. With one worker, tidy took 3.956 s and CSharpier took 24.856 s at the median, a 6.3× speedup.
 
-| Threads |     tidy |  tidy speed | CSharpier | CSharpier speed | tidy is faster by |
-| ------: | -------: | ----------: | --------: | --------------: | ----------------: |
-|       1 | 1,606 ms |  53.3 MiB/s | 10,329 ms |       8.3 MiB/s |             6.43x |
-|      10 |   203 ms | 421.3 MiB/s |  2,351 ms |      36.4 MiB/s |            11.58x |
+| Formatter | Best | Median |
+| --- | ---: | ---: |
+| tidy `2e1e6ab` | 3.775 s | 3.956 s |
+| CSharpier 1.4.3 | 24.594 s | 24.856 s |
 
-## Setup
+The benchmarks in `bench/csharp` loaded the files before timing and ran one warmup followed by three measured passes each. The Rust worker reused one formatter. The .NET worker used `CSharpFormatter.Format`. The Rust inputs included UTF-8 byte order marks, while .NET's `File.ReadAllText` removed them.
 
-- Date: 2026-12-02
-- Commit: b1d8687
-- Machine: Apple M1 Max, 10 cores, macOS 15.7.9
-- Tools: tidy at the commit above, CSharpier 1.4.2, .NET 10.0.15
+Linux x64, Intel Xeon Platinum 8573C, .NET 10.0.15, release builds pinned to one logical CPU. Other work ran on the host during this measurement.

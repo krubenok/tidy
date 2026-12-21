@@ -101,6 +101,7 @@ pub(crate) struct Context<'a> {
   pub line_ending: &'a str,
   pub state: State<'a>,
   stack: crate::stack::Stack,
+  depth: u32,
   /// Whether the text has `csharpier-ignore` comments: if not, nodes needn't be checked for them.
   pub ignores: bool,
   next_id: u32,
@@ -129,6 +130,7 @@ impl<'a> Context<'a> {
       line_ending: bump.alloc_str(line_ending),
       state: State::default(),
       stack: crate::stack::Stack::new(),
+      depth: 0,
       ignores: crate::strings::index_of(text.as_bytes(), b"csharpier-ignore").is_some(),
       next_id: 0,
       #[cfg(tidy_bench)]
@@ -138,6 +140,16 @@ impl<'a> Context<'a> {
       #[cfg(tidy_bench)]
       group_names: None,
     }
+  }
+
+  /// Check the stack periodically as the parser does. Most nodes are shallow.
+  #[inline]
+  fn enter_node(&mut self) -> bool {
+    if self.depth & 31 == 0 && !self.stack.has_room() {
+      return false;
+    }
+    self.depth += 1;
+    true
   }
 
   /// A copy of `text` in the arena.

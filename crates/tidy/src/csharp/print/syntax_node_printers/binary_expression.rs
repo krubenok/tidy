@@ -104,11 +104,12 @@ pub(crate) fn print_parts<'a>(node: Node<'a>, c: &mut Context<'a>, first: &mut O
     c.group(|c| node::print(node, c));
     return first_done(first, c);
   }
-  if !c.stack.has_room() {
+  if !c.enter_node() {
     c.null();
     return first_done(first, c);
   }
   print_parts_inner(BinaryExpressionSyntax(node), c, first);
+  c.depth -= 1;
 }
 
 fn print_parts_inner<'a>(

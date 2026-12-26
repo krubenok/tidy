@@ -63,6 +63,10 @@ pub fn format(text: &str, options: &Options) -> Result<String, Error> {
   Formatter::default().format(text, options).map(str::to_owned)
 }
 
+/// Bound speculative reservations and spare lexer buffers. Larger files can
+/// still grow the buffers as needed (16K lexer tokens take about 512 KiB).
+const RESERVE_LIMIT: usize = 16 * 1024;
+
 /// Formats one C# text after another, reusing its buffers.
 #[derive(Default)]
 pub struct Formatter {
@@ -96,6 +100,11 @@ impl Formatter {
       self.output.push_str(text);
       return Ok(crate::with_bom(bom, &mut self.output));
     }
+    // Branch and verification passes can leave the larger tree in either buffer.
+    // Start a new file in the larger one so one large input needn't grow both.
+    if self.tree.tokens.capacity() < self.checked.tokens.capacity() {
+      std::mem::swap(&mut self.tree, &mut self.checked);
+    }
     parse::parse(text, &[], &mut self.tree, &mut self.parse)
       .map_err(|error| crate::located(error, source, false))?;
     self.print_tree(options)?;
@@ -119,7 +128,7 @@ impl Formatter {
   }
 
   fn verify(&mut self, symbols: &[&str]) -> Result<(), Error> {
-    if self.output == self.tree.text() || self.parse.spacing_only(self.tree.text(), &self.output) {
+    if self.output == self.tree.text() || self.parse.simple_edits(&self.tree, &self.output) {
       return Ok(());
     }
     if parse::parse(&self.output, symbols, &mut self.checked, &mut self.parse).is_ok()

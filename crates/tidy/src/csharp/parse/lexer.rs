@@ -23,7 +23,7 @@ pub(super) struct Lexed {
   pub(super) leading: u32,
   pub(super) trailing: u32,
   pub(super) end: u32,
-  /// Where the parts of an interpolated string start, in the lexer's tokens.
+  /// Index into the interpolation parts, relative to the end of the outer tokens.
   pub(super) parts: u32,
   /// Precomputed `token_flags::LEADING_NON_WS` and `token_flags::TRAILING_COMMENT`.
   pub(super) flags: u8,
@@ -48,6 +48,31 @@ pub(super) struct Hole {
   pub(super) close: (u32, u32),
 }
 
+/// Reused while scanning numbers and interpolated strings.
+#[derive(Default)]
+pub(super) struct Scratch {
+  parts: Vec<Lexed>,
+  pool: Vec<Vec<Lexed>>,
+  holes: Vec<Hole>,
+  pub(super) digits: String,
+}
+
+impl Scratch {
+  pub(super) fn clear(&mut self) {
+    // The main token buffer already holds the previous string's parts.
+    // Don't keep another large allocation just for interpolations.
+    if self.parts.capacity() > super::RESERVE_LIMIT
+      || self.holes.capacity() > super::RESERVE_LIMIT
+      || self.digits.capacity() > super::RESERVE_LIMIT
+    {
+      *self = Self::default();
+    } else {
+      self.parts.clear();
+      self.holes.clear();
+    }
+  }
+}
+
 pub(super) struct Lexer<'t> {
   pub(super) text: &'t str,
   pub(super) bytes: &'t [u8],
@@ -63,15 +88,27 @@ pub(super) struct Lexer<'t> {
   pub(super) dirs: super::directive::Directives<'t>,
   /// The tokens of the text, then the parts of interpolated strings.
   pub(super) tokens: Vec<Lexed>,
-  parts: Vec<Lexed>,
-  pool: Vec<Vec<Lexed>>,
-  holes: Vec<Hole>,
-  /// A buffer for the digits of numbers.
-  pub(super) scratch: String,
+  pub(super) scratch: Scratch,
   /// The end part of the last interpolated string read.
   string_end: usize,
   stack: Stack,
 }
+
+/// Punctuation whose token never depends on the following byte.
+static SINGLE: [SyntaxKind; 256] = {
+  use SyntaxKind as K;
+  let mut table = [K::None; 256];
+  table[b',' as usize] = K::CommaToken;
+  table[b';' as usize] = K::SemicolonToken;
+  table[b'~' as usize] = K::TildeToken;
+  table[b'(' as usize] = K::OpenParenToken;
+  table[b')' as usize] = K::CloseParenToken;
+  table[b'{' as usize] = K::OpenBraceToken;
+  table[b'}' as usize] = K::CloseBraceToken;
+  table[b'[' as usize] = K::OpenBracketToken;
+  table[b']' as usize] = K::CloseBracketToken;
+  table
+};
 
 /// The bytes that may start trivia: whitespace, line breaks, comments, directives, conflict markers, and characters
 /// above ASCII, which may be whitespace or line breaks.
@@ -113,10 +150,7 @@ impl<'t> Lexer<'t> {
       directives: true,
       dirs: super::directive::Directives::new(symbols),
       tokens: Vec::new(),
-      parts: Vec::new(),
-      pool: Vec::new(),
-      holes: Vec::new(),
-      scratch: String::new(),
+      scratch: Scratch::default(),
       string_end: 0,
       stack: Stack::new(),
     }
@@ -127,9 +161,13 @@ impl<'t> Lexer<'t> {
   pub(super) fn run(&mut self) -> LResult<usize> {
     let mut out = std::mem::take(&mut self.tokens);
     loop {
-      let token = self.lex_token(&mut out)?;
-      if token == SyntaxKind::EndOfFileToken {
-        break;
+      match self.lex_token(&mut out) {
+        Ok(SyntaxKind::EndOfFileToken) => break,
+        Ok(_) => {}
+        Err(error) => {
+          self.tokens = out;
+          return Err(error);
+        }
       }
     }
     Ok(self.finish(out))
@@ -190,21 +228,9 @@ impl<'t> Lexer<'t> {
 
   fn finish(&mut self, mut out: Vec<Lexed>) -> usize {
     let offset = out.len();
-    if self.parts.is_empty() {
-      self.tokens = out;
-      return offset;
-    }
-    for token in out.iter_mut() {
-      if token.kind == SyntaxKind::InterpolatedStringToken {
-        token.parts += offset as u32;
-      }
-    }
-    for mut part in self.parts.drain(..) {
-      if part.kind == SyntaxKind::InterpolatedStringToken {
-        part.parts += offset as u32;
-      }
-      out.push(part);
-    }
+    // Keep interpolation offsets relative to this boundary. No need to
+    // revisit all the ordinary tokens to rebase a handful of interpolations.
+    out.append(&mut self.scratch.parts);
     self.tokens = out;
     offset
   }
@@ -532,7 +558,7 @@ impl<'t> Lexer<'t> {
     let following = self.pos > 0;
     let bytes = &self.bytes[..self.limit];
     let mut flags = 0u8;
-    if self.pos < bytes.len() {
+    if self.pos < bytes.len() && MAY_START_TRIVIA[bytes[self.pos] as usize] {
       let b = bytes[self.pos];
       if b == b' ' || b == b'\t' {
         let mut at = self.pos + 1;
@@ -546,7 +572,7 @@ impl<'t> Lexer<'t> {
         } else if self.lex_trivia(following, false)? {
           flags |= token_flags::LEADING_NON_WS;
         }
-      } else if MAY_START_TRIVIA[b as usize] && self.lex_trivia(following, false)? {
+      } else if self.lex_trivia(following, false)? {
         flags |= token_flags::LEADING_NON_WS;
       }
     }
@@ -559,7 +585,7 @@ impl<'t> Lexer<'t> {
     }
     let len = (self.pos - start) as u32;
     let trailing_start = self.trivia.len() as u32;
-    if kind != SyntaxKind::EndOfFileToken && self.pos < bytes.len() {
+    if self.pos < bytes.len() && MAY_START_TRIVIA[bytes[self.pos] as usize] {
       let b = bytes[self.pos];
       if b == b'\n' {
         let nl_start = self.pos;
@@ -591,7 +617,7 @@ impl<'t> Lexer<'t> {
         } else if self.lex_trivia(true, true)? {
           flags |= token_flags::TRAILING_COMMENT;
         }
-      } else if MAY_START_TRIVIA[b as usize] && self.lex_trivia(true, true)? {
+      } else if self.lex_trivia(true, true)? {
         flags |= token_flags::TRAILING_COMMENT;
       }
     }
@@ -600,12 +626,12 @@ impl<'t> Lexer<'t> {
       // `scan_token` wrote the string and its parts, but for the trivia of its first and last parts. The trivia of
       // the parts between come between the string's leading and trailing trivia.
       let (first, last) = (out[at].parts as usize, self.string_end);
-      let part = &mut self.parts[first];
+      let part = &mut self.scratch.parts[first];
       part.leading = leading;
       part.trailing = trailing;
       part.end = trailing;
       part.flags |= flags & token_flags::LEADING_NON_WS;
-      let part = &mut self.parts[last];
+      let part = &mut self.scratch.parts[last];
       part.leading = trailing_start;
       part.trailing = trailing_start;
       part.end = end;
@@ -641,6 +667,11 @@ impl<'t> Lexer<'t> {
       return Ok((K::EndOfFileToken, K::EndOfFileToken));
     }
     let byte = self.bytes[start];
+    let single = SINGLE[byte as usize];
+    if single != K::None {
+      self.pos += 1;
+      return Ok((single, single));
+    }
     let next = self.peek(1);
     let mut advance = 1;
     let kind = match byte {
@@ -663,7 +694,6 @@ impl<'t> Lexer<'t> {
         }
         K::DotToken
       }
-      b',' => K::CommaToken,
       b':' => {
         if next == b':' {
           advance = 2;
@@ -672,8 +702,6 @@ impl<'t> Lexer<'t> {
           K::ColonToken
         }
       }
-      b';' => K::SemicolonToken,
-      b'~' => K::TildeToken,
       b'!' => {
         if next == b'=' {
           advance = 2;
@@ -701,12 +729,6 @@ impl<'t> Lexer<'t> {
           K::AsteriskToken
         }
       }
-      b'(' => K::OpenParenToken,
-      b')' => K::CloseParenToken,
-      b'{' => K::OpenBraceToken,
-      b'}' => K::CloseBraceToken,
-      b'[' => K::OpenBracketToken,
-      b']' => K::CloseBracketToken,
       b'?' => {
         if next == b'?' {
           if self.peek(2) == b'=' {
@@ -889,35 +911,35 @@ impl<'t> Lexer<'t> {
   }
 
   pub(super) fn holes_len(&self) -> usize {
-    self.holes.len()
+    self.scratch.holes.len()
   }
 
   pub(super) fn push_hole(&mut self, hole: Hole) {
-    self.holes.push(hole);
+    self.scratch.holes.push(hole);
   }
 
   pub(super) fn hole(&self, index: usize) -> Hole {
-    self.holes[index]
+    self.scratch.holes[index]
   }
 
   pub(super) fn truncate_holes(&mut self, len: usize) {
-    self.holes.truncate(len);
+    self.scratch.holes.truncate(len);
   }
 
   pub(super) fn take_buffer(&mut self) -> Vec<Lexed> {
-    self.pool.pop().unwrap_or_default()
+    self.scratch.pool.pop().unwrap_or_default()
   }
 
   pub(super) fn give_buffer(&mut self, mut buffer: Vec<Lexed>) {
     buffer.clear();
-    self.pool.push(buffer);
+    self.scratch.pool.push(buffer);
   }
 
   /// Appends the parts of an interpolated string, and returns where they start.
   pub(super) fn append_parts(&mut self, parts: &mut Vec<Lexed>) -> usize {
-    let first = self.parts.len();
-    self.parts.append(parts);
-    self.string_end = self.parts.len() - 1;
+    let first = self.scratch.parts.len();
+    self.scratch.parts.append(parts);
+    self.string_end = self.scratch.parts.len() - 1;
     first
   }
 }

@@ -48,6 +48,7 @@ const MAX_DEPTH: u32 = 1500;
 
 pub(super) struct Parser<'a> {
   pub(super) tokens: &'a [Lexed],
+  pub(super) outer: usize,
   /// The current token, which only `seek` moves.
   pos: usize,
   /// The kind and the contextual kind of the current token, kept by `seek`.
@@ -93,9 +94,15 @@ pub(super) struct Reset {
 
 impl<'a> Parser<'a> {
   /// A parser of `tokens` into `tree`, with `scratch` for its lists.
-  pub(super) fn new(tokens: &'a [Lexed], tree: &'a mut Tree, scratch: Vec<Elem>) -> Self {
+  pub(super) fn new(
+    tokens: &'a [Lexed],
+    outer: usize,
+    tree: &'a mut Tree,
+    scratch: Vec<Elem>,
+  ) -> Self {
     Parser {
       tokens,
+      outer,
       pos: 0,
       cur_kind: tokens[0].kind,
       cur_contextual: tokens[0].contextual,
@@ -255,6 +262,12 @@ impl<'a> Parser<'a> {
     self.errors += 1;
     self.first_error.get_or_insert(fail);
     Ok(())
+  }
+
+  /// A speculative parse can leave a diagnostic pending until the next
+  /// reset point closes. Run the ordinary lookaheads in that case too.
+  pub(super) fn pending_error(&self) -> bool {
+    self.first_error.is_some()
   }
 
   /// Whether the speculative parse so far has had errors.

@@ -38,11 +38,14 @@ text ─ parse::parse ─→ syntax::Tree ─ print::print ─→ doc::Stream �
   On identical input the lexer copies runs of ordinary tokens and their trivia from the last pass, rebasing
   trivia indices. It reads directives, comments in leading trivia and interpolated strings again. An edit
   without a verification parse forces a fresh lex.
-- `verify.rs`: `parse::Buffers::spacing_only` checks changes between outer tokens, keeping strings, comments,
-  directives and inactive code intact. When that cannot prove the change is only spacing, the formatter parses
-  the result again with the same symbols. The formatter keeps the second tree and
-  the stack of node pairs between files. It compares slots and token text, with exceptions for the transformations
-  the printer makes. Directives and inactive text are trivia, so they get a separate comparison.
+- `parse/edits.rs` checks local edits against the original tokens and tree. It skips unchanged bytes and
+  checks each changed gap for token boundaries and line breaks that affect parsing. Interpolated strings
+  are a single token here. It can also check a trailing comma against the kind of list it closes, and
+  a reordered block of imports against the original complete statements, including duplicates.
+- `verify.rs` compares trees when any edit needs a full parse. The formatter parses the result with the
+  same symbols and compares slots and token text, with exceptions for the transformations the printer makes.
+  Directives and inactive text are trivia, so they get a separate comparison. The formatter keeps the second
+  tree and the stack of node pairs between files.
 - `mod.rs`: options, and the whole run, CSharpier's `CSharpFormatter.FormatAsync`.
 
 ## The tree

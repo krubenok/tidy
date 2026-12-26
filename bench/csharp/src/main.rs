@@ -9,6 +9,7 @@
 //! does. It prints a line of JSON: the files, their bytes, how many tidy rejects, and the best and median time of
 //! each count of threads, in milliseconds.
 
+use csharp_bench::read;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
@@ -134,22 +135,4 @@ fn pass(texts: &[String], options: &Options, threads: usize) -> usize {
     }
   });
   rejects.into_inner()
-}
-
-/// Reads the `.cs` files under `path`, in a stable order.
-fn read(path: &Path, texts: &mut Vec<String>) {
-  if path.is_file() {
-    if path.extension().is_some_and(|it| it == "cs")
-      && let Ok(text) = std::fs::read_to_string(path)
-    {
-      texts.push(text);
-    }
-    return;
-  }
-  let Ok(entries) = std::fs::read_dir(path) else { return };
-  let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
-  paths.sort();
-  for path in paths {
-    read(&path, texts);
-  }
 }
